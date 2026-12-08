@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react'
 import api from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { Empty, Loading, fmtDate, fmtDateTime } from '../../components/ui'
+import KV from '../../components/KV'
 
 const rupees = (v) => (v === null || v === undefined || v === '')
   ? '—' : `₹ ${Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
@@ -210,10 +211,11 @@ export default function PaymentSection({ leadId, opportunityStatus, onChanged })
       </div>
 
       {/* totals — worked out by the server from the quotation and the payments */}
-      <div className="card-pad" style={{ display: 'flex', gap: 12, flexWrap: 'wrap', paddingBottom: 0 }}>
-        <Tile label="Total vehicle cost" value={rupees(sum.total_vehicle_cost)} />
-        <Tile label="Total paid" value={rupees(sum.total_paid)} accent="var(--green)" />
-        <Tile label="Outstanding" value={rupees(sum.outstanding)} accent={Number(sum.outstanding) > 0 ? 'var(--red)' : 'var(--green)'} />
+      <div className="card-pad" style={{ paddingBottom: 0 }}>
+        <KV items={[['Total vehicle cost', rupees(sum.total_vehicle_cost)],
+          ['Total paid', <span style={{ color: 'var(--green)' }}>{rupees(sum.total_paid)}</span>],
+          ['Outstanding', <span style={{ color: Number(sum.outstanding) > 0 ? 'var(--red)' : 'var(--green)' }}>{rupees(sum.outstanding)}</span>],
+          ['Payment status', <span className={'badge ' + st.cls}>{st.label}</span>]]} />
       </div>
       {sum.quotation_no && (
         <div className="card-pad muted-note" style={{ paddingTop: 8, paddingBottom: 0 }}>

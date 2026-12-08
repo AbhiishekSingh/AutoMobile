@@ -12,5 +12,6 @@ from app.modules.documents import models as document_models  # noqa: F401
 from app.modules.payments import models as payment_models  # noqa: F401
 from app.modules.handoffs import models as handoff_models  # noqa: F401
 from app.modules.stock import models as stock_models  # noqa: F401
+from app.modules.vstock import models as vstock_models  # noqa: F401
 from app.modules.targets import models as target_models  # noqa: F401
 from app.modules.whatsapp import models as whatsapp_models  # noqa: F401

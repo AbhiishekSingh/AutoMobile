@@ -1,4 +1,5 @@
 // One insurance case, top to bottom: customer (read-only) → policy type → documents → nominee → policy PDF → WhatsApp.
+import { confirmDialog } from '../../components/Dialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import api from '../../lib/api'
@@ -216,7 +217,7 @@ export default function InsuranceCasePage() {
               </div>)}
             <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
               <button className="btn btn-outline btn-sm" onClick={() => openBlob(`/leads/${leadId}/insurance/policy.pdf`)}>View policy PDF</button>
-              {c.can_send_whatsapp && <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => { if (window.confirm(`Send the insurance PDF to ${c.customer_name} (${c.mobile}) on WhatsApp?`)) sendWa() }}>Send via WhatsApp</button>}
+              {c.can_send_whatsapp && <button className="btn btn-primary btn-sm" disabled={busy} onClick={async () => { if (await confirmDialog({ title: 'Send on WhatsApp?', message: `Send the insurance PDF to ${c.customer_name} (${c.mobile}) on WhatsApp?`, confirmText: 'Send', tone: 'info' })) sendWa() }}>Send via WhatsApp</button>}
             </div>
             {c.can_send_whatsapp && <div className="muted-note" style={{ marginTop: 4 }}>Goes to {c.customer_name} · {c.mobile}</div>}
             {c.can_cancel_policy && c.policy.status !== 'CANCELLED' && !cx && <div style={{ marginTop: 12 }}><button type="button" className="btn btn-outline btn-sm" style={{ color: '#b3261e', borderColor: '#e8b4ae' }} onClick={() => { setMsg(null); setCx({ cancel_date: '', remark: '', refund_amount: '', refund_expected_date: '' }) }}>Cancel this policy</button></div>}
@@ -230,7 +231,7 @@ export default function InsuranceCasePage() {
                 </div>
                 <div className="field"><label>Remark / reason *</label><textarea className="input" rows={2} value={cx.remark} onChange={(e) => setCx({ ...cx, remark: e.target.value })} /></div>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => { if (window.confirm('Cancel this policy? It will be shown as Cancelled everywhere.')) cancelPolicy() }}>Confirm cancellation</button>
+                  <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={async () => { if (await confirmDialog({ title: 'Cancel this policy?', message: 'It will be shown as Cancelled everywhere.', confirmText: 'Yes, cancel policy', cancelText: 'Keep policy', tone: 'danger' })) cancelPolicy() }}>Confirm cancellation</button>
                   <button type="button" className="btn btn-outline btn-sm" onClick={() => setCx(null)}>Keep policy active</button>
                 </div>
               </div>)}
@@ -244,7 +245,7 @@ export default function InsuranceCasePage() {
               <div style={{ marginTop: 12, padding: '12px 14px', borderRadius: 10, background: '#f3f8ff', border: '1px solid #cfe0fa' }}>
                 <div style={{ fontWeight: 600, marginBottom: 6 }}>Was this policy rejected or replaced? Add a new one.</div>
                 <div className="muted-note" style={{ marginBottom: 8 }}>The cancelled policy and its refund details move to &quot;Previous policies&quot;. The documents and nominee stay, so you only enter the new policy and its PDF.</div>
-                <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => { if (window.confirm('Add a new policy? The cancelled policy moves to the history.')) addNew() }}>Add new policy</button>
+                <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={async () => { if (await confirmDialog({ title: 'Add a new policy?', message: 'The cancelled policy moves to the history.', confirmText: 'Add new policy' })) addNew() }}>Add new policy</button>
               </div>)}
             <Msg area="pol" />
           </div>

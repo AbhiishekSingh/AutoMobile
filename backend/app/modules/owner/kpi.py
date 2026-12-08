@@ -169,6 +169,35 @@ def waiting_now(db: Session, branch_id=None, limit=12):
     return out[:limit]
 
 
+def customers(db: Session, period: str, anchor, branch_id, step: str, dropped: bool = False, limit: int = 500):
+    """The customers behind one funnel number. dropped=True -> reached this step but not the next one."""
+    from app.modules.users.models import AppUser
+    keys = [k for k, _ in FUNNEL]
+    if step not in keys:
+        raise ValueError("Unknown step")
+    start, end, _ = window(period, anchor)
+    f = [Lead.enquiry_at >= _dt(start), Lead.enquiry_at < _dt(end)]
+    if branch_id:
+        f.append(Lead.branch_id == branch_id)
+    conds = _conds(db)
+    if conds[step] is not None:
+        f.append(conds[step])
+    i = keys.index(step)
+    if dropped and i + 1 < len(keys):
+        f.append(~conds[keys[i + 1]])
+    q = db.query(Lead).filter(*f)
+    total = q.count()
+    leads = q.order_by(Lead.enquiry_at.desc()).limit(limit).all()
+    ids = list({l.assigned_user_id for l in leads if l.assigned_user_id}) or [0]
+    names = {u.user_id: u.full_name for u in db.query(AppUser).filter(AppUser.user_id.in_(ids)).all()}
+    nxt = FUNNEL[i + 1][1] if i + 1 < len(FUNNEL) else None
+    rows = [{"lead_id": l.lead_id, "enquiry_no": l.enquiry_no, "customer": l.customer.full_name, "mobile": l.customer.phone,
+             "model": l.model.name if l.model else None, "branch": l.branch.name if l.branch else None,
+             "pba": names.get(l.assigned_user_id), "enquiry_at": l.enquiry_at,
+             "stage": getattr(l.enquiry_stage, "value", l.enquiry_stage)} for l in leads]
+    return {"step": step, "label": dict(FUNNEL)[step], "next_label": nxt, "dropped": dropped, "total": total, "rows": rows}
+
+
 def kpi(db: Session, period: str, anchor, branch_id=None):
     start, end, label = window(period, anchor)
     return {"period": period, "label": label, "start": start, "end": end - timedelta(days=1),

@@ -23,6 +23,8 @@ class StockKind(str, enum.Enum):
     VEHICLE = "VEHICLE"
     HELMET = "HELMET"
     PARKING_COVER = "PARKING_COVER"
+    GLOVES = "GLOVES"
+    JACKET = "JACKET"
 
 
 MOVE_TYPES = ("RECEIVE", "ALLOCATE", "TRANSFER", "RECEIPT", "ISSUE", "COUNT")
@@ -36,6 +38,9 @@ class StockItem(Base):
     name = Column(String, nullable=False)          # vehicle model / helmet model / cover type
     variant = Column(String, nullable=False, default="")   # vehicle variant / helmet size
     color = Column(String, nullable=False, default="")
+    sub_type = Column(String, nullable=False, default="")   # helmet type: Studds / KTM Branding
+    price = Column(Integer)                                  # selling price (MRP), rupees
+    details = Column(Text)                                   # specification / benefits text
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime, default=now_ist, nullable=False)
 

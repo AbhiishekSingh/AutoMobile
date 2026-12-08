@@ -104,6 +104,10 @@ const ICON_BY_LABEL = {
   'LeadSquare': _i(<><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></>),
   'Test rides': _i(<><circle cx="5.5" cy="17.5" r="3.5" /><circle cx="18.5" cy="17.5" r="3.5" /><path d="M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm-3 11.5V14l-3-3 4-3 2 3h3" /></>),
   'Follow Ups': _i(<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />),
+  'Deal': _i(<><circle cx="18" cy="18" r="3" /><circle cx="6" cy="6" r="3" /><path d="M6 21V9a9 9 0 0 0 9 9" /></>),
+  'ATW': _i(<><path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z" /></>),
+  'PBA Reports': _i(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /></>),
+  'CRE Reports': _i(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></>),
   'Final reviews': _i(<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />),
 }
 const iconOf = (m) => ((m.icon?.type === ActivityIcon || m.icon?.type === UsersIcon) && ICON_BY_LABEL[m.label]) || m.icon
@@ -128,17 +132,22 @@ const PBA_MENU = [
 ]
 
 // Admin menu
+const PBA_REPORT_ITEM = { to: '/gm/pba-reports', icon: <ActivityIcon w={18} h={18} />, label: 'PBA Reports', live: true }
+const CRE_REPORT_ITEM = { to: '/gm/cre-reports', icon: <ActivityIcon w={18} h={18} />, label: 'CRE Reports', live: true }
 const ADMIN_MENU = [
+  { to: '/owner/dashboard', icon: <ActivityIcon w={18} h={18} />, label: 'Dashboard', live: true },
   { to: '/admin',        icon: <UsersIcon w={20} h={18} />,  label: 'Users',        live: true },
   { to: '/admin/branches', icon: <UsersIcon w={20} h={18} />,  label: 'Branches',     live: true },
   { to: '/admin/import', icon: <ImportIcon w={18} h={20} />, label: 'Import Leads', live: true },
   { to: '/admin/activity-log', icon: <ActivityIcon w={18} h={18} />, label: 'Activity Log', live: true },
   { to: '/admin/sync-log', icon: <ActivityIcon w={18} h={18} />, label: 'Sync failures', live: true },
-  { to: '/owner/dashboard', icon: <ActivityIcon w={18} h={18} />, label: 'Owner report', live: true },
+  { to: '/owner/report', icon: <ActivityIcon w={18} h={18} />, label: 'Owner report', live: true },
+  { to: '/owner', icon: <ActivityIcon w={18} h={18} />, label: 'Approvals', live: true },
   KPI_ITEM,
   FLOW_ITEM,
   { to: '/accounts', icon: <ActivityIcon w={18} h={18} />, label: 'Accounts', live: true },
-  { to: '/cre-reports', icon: <ActivityIcon w={18} h={18} />, label: 'CRE reports', live: true },
+  PBA_REPORT_ITEM,
+  CRE_REPORT_ITEM,
   { to: '/stock', icon: <ActivityIcon w={18} h={18} />, label: 'Stock', live: true },
   { to: '/targets', icon: <ActivityIcon w={18} h={18} />, label: 'Targets', live: true },
   { to: '/whatsapp-settings', icon: <ActivityIcon w={18} h={18} />, label: 'WhatsApp links', live: true },
@@ -150,9 +159,19 @@ const STOCK_ITEM = { to: '/stock', icon: <ActivityIcon w={18} h={18} />, label: 
 const TARGET_ITEM = { to: '/targets', icon: <ActivityIcon w={18} h={18} />, label: 'Targets', live: true }
 const WA_ITEM = { to: '/whatsapp-settings', icon: <ActivityIcon w={18} h={18} />, label: 'WhatsApp links', live: true }
 const ACCOUNTS_ITEM = { to: '/accounts', icon: <ActivityIcon w={18} h={18} />, label: 'Accounts', live: true }
-const CRE_REPORT_ITEM = { to: '/cre-reports', icon: <ActivityIcon w={18} h={18} />, label: 'CRE reports', live: true }
-const OWNER_MENU = [{ to: '/owner/dashboard', icon: <ActivityIcon w={18} h={18} />, label: 'Dashboard', live: true }, { to: '/owner', icon: <ActivityIcon w={18} h={18} />, label: 'Approvals', live: true }, KPI_ITEM, FLOW_ITEM, ACCOUNTS_ITEM, CRE_REPORT_ITEM, STOCK_ITEM, TARGET_ITEM, WA_ITEM, { to: '/settings', icon: <SettingsIcon w={18} h={18} />, label: 'Settings', live: true }]
-const GM_MENU = [{ to: '/gm', icon: <ActivityIcon w={18} h={18} />, label: 'Dashboard', live: true }, KPI_ITEM, FLOW_ITEM, ACCOUNTS_ITEM, CRE_REPORT_ITEM, STOCK_ITEM, TARGET_ITEM, WA_ITEM]
+const OWNER_MENU = [{ to: '/owner/dashboard', icon: <ActivityIcon w={18} h={18} />, label: 'Dashboard', live: true }, { to: '/owner', icon: <ActivityIcon w={18} h={18} />, label: 'Approvals', live: true }, { to: '/owner/report', icon: <ActivityIcon w={18} h={18} />, label: 'Owner report', live: true }, KPI_ITEM, FLOW_ITEM, ACCOUNTS_ITEM, PBA_REPORT_ITEM, CRE_REPORT_ITEM, STOCK_ITEM, TARGET_ITEM, WA_ITEM, { to: '/settings', icon: <SettingsIcon w={18} h={18} />, label: 'Settings', live: true }]
+const GM_MENU = [
+  { to: '/gm', icon: <ActivityIcon w={18} h={18} />, label: 'Dashboard', live: true },
+  { to: '/gm/report', icon: <ActivityIcon w={18} h={18} />, label: 'Report', live: true },
+  TARGET_ITEM,
+  { ...FLOW_ITEM, label: 'Deal' },
+  STOCK_ITEM,
+  { to: '/gm/rto', icon: <ActivityIcon w={18} h={18} />, label: 'RTO', live: true },
+  { to: '/gm/atw', icon: <ActivityIcon w={18} h={18} />, label: 'ATW', live: true },
+  { to: '/insurance', icon: <ActivityIcon w={18} h={18} />, label: 'Insurance', live: true },
+  { to: '/gm/pba-reports', icon: <ActivityIcon w={18} h={18} />, label: 'PBA Reports', live: true },
+  { to: '/gm/cre-reports', icon: <ActivityIcon w={18} h={18} />, label: 'CRE Reports', live: true },
+]
 const RTO_MENU   = [{ to: '/rto',   icon: <ActivityIcon w={18} h={18} />, label: 'Registrations', live: true }]
 
 const INSURANCE_MENU = [{ to: '/insurance', icon: <ActivityIcon w={18} h={18} />, label: 'Insurance', live: true }]
@@ -167,6 +186,22 @@ const CRE_MENU = [
   FLOW_ITEM,
 ]
 const MENU_BY_ROLE = { INSURANCE: INSURANCE_MENU, PBA: PBA_MENU, CRE: CRE_MENU, ADMIN: ADMIN_MENU, OWNER: OWNER_MENU, GM: GM_MENU, RTO: RTO_MENU }   // CRE uses the PBA screens
+// Slimmer sidebar on desktop (mobile drawer keeps its own width)
+const SIDEBAR_CSS = `
+@media(min-width:901px){
+.app-shell{grid-template-columns:196px 1fr}
+.app-shell.sidebar-collapsed{grid-template-columns:68px 1fr}
+.sidebar{padding:16px 10px}
+.sidebar.collapsed{padding-left:8px;padding-right:8px}
+.brand-row{padding:0 6px 12px;gap:9px;margin-bottom:8px}
+.brand-logo{width:34px;height:34px;border-radius:9px}
+.brand-logo-text{font-size:16px}
+.nav-item{padding:7px 10px;gap:9px;font-size:12.5px;margin-bottom:1px}
+.sidebar.collapsed .nav-item{padding:8px 0}
+.sidebar-user{padding:8px 8px 2px}
+.sidebar-user-name{font-size:12px}.sidebar-user-role{font-size:10px}
+}
+`
 const COLLAPSE_KEY = 'sk-crm-sidebar-collapsed'
 
 export default function Layout({ title, sub, back, children }) {
@@ -189,6 +224,7 @@ export default function Layout({ title, sub, back, children }) {
 
   return (
     <div className={`app-shell${collapsed ? ' sidebar-collapsed' : ''}`}>
+      <style>{SIDEBAR_CSS}</style>
       <aside className={`sidebar${collapsed ? ' collapsed' : ''}${mobileOpen ? ' open' : ''}`}>
         <div className="brand-row">
           <span className="brand-row-text">
@@ -216,7 +252,7 @@ export default function Layout({ title, sub, back, children }) {
         <nav className="nav">
           {MENU ? MENU.map((m) =>
             m.live ? (
-              <NavLink key={m.label} to={m.to} end={m.to === '/owner'} title={m.label}
+              <NavLink key={m.label} to={m.to} end={m.to === '/owner' || m.to === '/gm'} title={m.label}
                 className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}>
                 <span className="nav-ico">{iconOf(m)}</span>
                 <span className="nav-label">{m.label}</span>
@@ -254,15 +290,6 @@ export default function Layout({ title, sub, back, children }) {
           )}
 
           
-
-          <div className="sidebar-user" role="link" tabIndex={0} style={{ cursor: 'pointer' }} title="My profile & settings"
-            onClick={() => navigate('/settings')} onKeyDown={(e) => { if (e.key === 'Enter') navigate('/settings') }}>
-            <span className="avatar-sm">{initials(user?.full_name)}</span>
-            <div className="sidebar-user-text">
-              <div className="sidebar-user-name">{user?.full_name}</div>
-              <div className="sidebar-user-role">{user?.role} · {user?.login_id}</div>
-            </div>
-          </div>
 
           <button type="button" className="nav-item signout-item" onClick={logout} title="Sign out">
             <span className="nav-ico"><LogoutIcon w={18} h={18} /></span>

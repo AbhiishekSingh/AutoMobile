@@ -19,6 +19,7 @@ from app.modules.payments.router import router as payments_router
 from app.modules.handoffs.router import router as handoffs_router
 from app.modules.owner_flow.router import router as owner_flow_router
 from app.modules.stock.router import router as stock_router
+from app.modules.vstock.router import router as vstock_router
 from app.modules.targets.router import router as targets_router
 from app.modules.whatsapp.router import router as whatsapp_router
 from app.modules.owner.router import router as owner_router
@@ -61,6 +62,7 @@ app.include_router(payments_router)
 app.include_router(handoffs_router)
 app.include_router(owner_flow_router)
 app.include_router(stock_router)
+app.include_router(vstock_router)
 app.include_router(targets_router)
 app.include_router(whatsapp_router)
 app.include_router(owner_router)

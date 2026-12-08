@@ -5,6 +5,7 @@
 // and download but not upload. Rules (size limit, file types, max files per
 // lead) come from the server: app/modules/documents/service.py — the checks
 // here only save the PBA a wasted upload; the server checks again.
+import { confirmDialog } from '../../components/Dialog'
 import { useEffect, useRef, useState } from 'react'
 import api from '../../lib/api'
 import { isSales } from '../../lib/roles'
@@ -113,7 +114,7 @@ export default function DocumentsSection({ leadId, embedded = false, onChanged, 
   }
 
   async function remove(d) {
-    if (!window.confirm(`Remove ${label(d.doc_type)} (${d.original_name})?`)) return
+    if (!(await confirmDialog({ title: 'Remove this document?', message: `${label(d.doc_type)} (${d.original_name}) will be removed.`, confirmText: 'Remove', tone: 'danger' }))) return
     try {
       await api.delete(`/documents/${d.id}`)
       setMsg({ type: 'ok', text: 'File removed.' })
@@ -171,17 +172,18 @@ export default function DocumentsSection({ leadId, embedded = false, onChanged, 
       {!canUpload && msg && <div className="card-pad"><div className="hint">{msg.text}</div></div>}
 
       <div className="table-wrap">
-        <table className="data-table">
+        <table className="data-table" style={{ tableLayout: 'fixed' }}>
+          <colgroup><col style={{ width: '20%' }} /><col style={{ width: '22%' }} /><col style={{ width: '8%' }} /><col style={{ width: '17%' }} /><col style={{ width: '13%' }} /><col style={{ width: '20%' }} /></colgroup>
           <thead><tr><th>Document</th><th>File</th><th>Size</th><th>Uploaded</th><th>By</th><th></th></tr></thead>
           <tbody>
             {docs?.map((d) => (
               <tr key={d.id}>
                 <td className="cell-primary">{label(d.doc_type)}{d.note ? <div className="muted-note" style={{ fontSize: 12 }}>{d.note}</div> : null}</td>
-                <td style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={d.original_name}>{d.original_name}</td>
-                <td className="cell-muted">{fmtSize(d.size_bytes)}</td>
+                <td style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={d.original_name}>{d.original_name}</td>
+                <td className="cell-muted" style={{ whiteSpace: 'nowrap' }}>{fmtSize(d.size_bytes)}</td>
                 <td className="cell-muted">{fmtDateTime(d.uploaded_at)}</td>
-                <td>{d.uploaded_by || '—'}</td>
-                <td style={{ whiteSpace: 'nowrap' }}>
+                <td style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={d.uploaded_by || ''}>{d.uploaded_by || '—'}</td>
+                <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                   <button type="button" className="btn btn-outline btn-sm" onClick={() => openDoc(d)}>View</button>{' '}
                   <button type="button" className="btn btn-outline btn-sm" onClick={() => openDoc(d, true)}>Download</button>{' '}
                   {d.uploaded_by_user_id === user?.user_id && (

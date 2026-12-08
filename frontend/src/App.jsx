@@ -14,12 +14,15 @@ import FinalReviewsPage from './features/cre/FinalReviewsPage'
 import AccountsPage from './features/accounts/AccountsPage'
 import InsuranceCasePage from './features/insurance/InsuranceCasePage'
 import WorkQueuePage from './features/handoffs/WorkQueuePage'
+import GmReportsPage from './features/gm/GmReportsPage'
+import GmListPage from './features/gm/GmListPage'
 import OwnerApprovalsPage from './features/ownerflow/OwnerApprovalsPage'
 import OwnerFlowBoardPage from './features/ownerflow/OwnerFlowBoardPage'
 import HandoffPage from './features/handoffs/HandoffPage'
 import BranchPickerPage from './features/branch/BranchPickerPage'
-import StockPage from './features/stock/StockPage'
+import StockPage from './features/stock/StockHome'
 import OwnerDashboardPage from './features/owner/OwnerDashboardPage'
+import HomeDashboardPage from './features/owner/HomeDashboardPage'
 import OwnerKpiPage from './features/owner/OwnerKpiPage'
 import TargetsPage from './features/targets/TargetsPage'
 import SettingsPage from './features/settings/SettingsPage'
@@ -80,11 +83,17 @@ export default function App() {
 
           {/* other roles — placeholder homes for now */}
           <Route path="/owner/kpi" element={<ProtectedRoute roles={['OWNER', 'ADMIN', 'GM']}><OwnerKpiPage /></ProtectedRoute>} />
-          <Route path="/owner/dashboard" element={<ProtectedRoute roles={['OWNER', 'ADMIN']}><OwnerDashboardPage /></ProtectedRoute>} />
+          <Route path="/owner/dashboard" element={<ProtectedRoute roles={['OWNER', 'ADMIN']}><HomeDashboardPage /></ProtectedRoute>} />
+          <Route path="/owner/report" element={<ProtectedRoute roles={['OWNER', 'ADMIN']}><OwnerDashboardPage /></ProtectedRoute>} />
           <Route path="/workflow" element={<ProtectedRoute roles={['OWNER', 'GM', 'ADMIN', 'PBA', 'CRE']}><OwnerFlowBoardPage /></ProtectedRoute>} />
-          <Route path="/owner" element={<ProtectedRoute roles={['OWNER']}><OwnerApprovalsPage /></ProtectedRoute>} />
+          <Route path="/owner" element={<ProtectedRoute roles={['OWNER', 'ADMIN']}><OwnerApprovalsPage /></ProtectedRoute>} />
           <Route path="/owner/other" element={<ProtectedRoute roles={['OWNER']}><WorkQueuePage title="Owner — Other requests (ATW / special)" /></ProtectedRoute>} />
-          <Route path="/gm" element={<ProtectedRoute roles={['GM']}><OwnerDashboardPage gm /></ProtectedRoute>} />
+          <Route path="/gm" element={<ProtectedRoute roles={['GM']}><HomeDashboardPage /></ProtectedRoute>} />
+          <Route path="/gm/report" element={<ProtectedRoute roles={['GM']}><OwnerDashboardPage gm /></ProtectedRoute>} />
+          <Route path="/gm/pba-reports" element={<ProtectedRoute roles={['GM', 'OWNER', 'ADMIN']}><GmReportsPage kind="pba" /></ProtectedRoute>} />
+          <Route path="/gm/cre-reports" element={<ProtectedRoute roles={['GM', 'OWNER', 'ADMIN']}><GmReportsPage kind="cre" /></ProtectedRoute>} />
+          <Route path="/gm/rto" element={<ProtectedRoute roles={['GM', 'OWNER', 'ADMIN']}><GmListPage kind="rto" /></ProtectedRoute>} />
+          <Route path="/gm/atw" element={<ProtectedRoute roles={['GM', 'OWNER', 'ADMIN']}><GmListPage kind="atw" /></ProtectedRoute>} />
           <Route path="/cre-reports" element={<ProtectedRoute roles={['OWNER', 'GM', 'ADMIN', 'CRE']}><CreReportsPage /></ProtectedRoute>} />
           <Route path="/cre/test-rides" element={<ProtectedRoute roles={['CRE', 'OWNER', 'GM', 'ADMIN']}><CreTestRidesPage /></ProtectedRoute>} />
           <Route path="/final-reviews" element={<ProtectedRoute roles={['CRE', 'OWNER', 'GM', 'ADMIN']}><FinalReviewsPage /></ProtectedRoute>} />

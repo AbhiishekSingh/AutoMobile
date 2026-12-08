@@ -11,7 +11,7 @@ export const ROLE_HOME = {
   CRE: '/dashboard',   // same screens as PBA, scoped to the CRE's branches
   RTO: '/rto',
   INSURANCE: '/insurance',
-  ADMIN: '/admin',
+  ADMIN: '/owner/dashboard',
   BRANCH: '/branch',   // shared branch login (PBA name + PIN picker comes next)
 }
 

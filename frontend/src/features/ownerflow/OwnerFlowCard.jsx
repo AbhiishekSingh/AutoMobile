@@ -5,15 +5,14 @@ import { useEffect, useState } from 'react'
 import api from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { errText, fmtDateTime } from '../../components/ui'
+import KV from '../../components/KV'
 
 const rupees = (v) => (v === null || v === undefined || v === '') ? '—' : `₹ ${Number(v).toLocaleString('en-IN')}`
 const TONE = { APPROVED: 'badge-green', DONE: 'badge-green', COMPLETED: 'badge-green', REGISTERED: 'badge-green', ENABLED: 'badge-green',
                PENDING: 'badge-amber', IN_PROGRESS: 'badge-amber', IN_PROCESS: 'badge-amber', REJECTED: 'badge-red', LOCKED: 'badge-gray' }
 const pretty = (s) => (s || '').replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase())
-const Pill = ({ k, v }) => (<div style={{ minWidth: 110 }}><div className="muted-note">{k}</div>
-  <span className={'badge ' + (TONE[v] || 'badge-gray')}>{v ? pretty(v) : 'Not started'}</span></div>)
-const Row = ({ k, v }) => (<div><div className="muted-note">{k}</div><div style={{ fontWeight: 600 }}>{v ?? '—'}</div></div>)
 const Grid = ({ children }) => (<div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12, alignItems: 'end', marginBottom: 12 }}>{children}</div>)
+const Badge = ({ v }) => <span className={'badge ' + (TONE[v] || 'badge-gray')}>{v ? pretty(v) : 'Not started'}</span>
 const YesNo = ({ label, value, onChange }) => (
   <div><div className="muted-note">{label}</div>
     <div style={{ display: 'flex', gap: 6 }}>{[[true, 'YES'], [false, 'NO']].map(([v, l]) => (
@@ -63,19 +62,15 @@ export default function OwnerFlowCard({ leadId, onChanged }) {
       <div className="card-header"><h3>Owner approval workflow <span className="muted-note">· {W.label}</span></h3></div>
       <div className="card-pad">
         {flash}
-        <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 14 }}>
-          <Pill k="1 Initial approval" v={S.initial} /><Pill k="2 Payment (DP / full)" v={S.payment} /><Pill k="3 Documents" v={S.documents} />
-          <Pill k="4 Insurance" v={S.insurance} /><Pill k="5 Final approval" v={S.final} /><Pill k="6 RTO" v={S.rto} /><Pill k="7 Delivery challan" v={S.challan} />
-        </div>
+                <KV items={[['1 Initial approval', <Badge v={S.initial} />], ['2 Payment (DP / full)', <Badge v={S.payment} />], ['3 Documents', <Badge v={S.documents} />],
+          ['4 Insurance', <Badge v={S.insurance} />], ['5 Final approval', <Badge v={S.final} />], ['6 RTO', <Badge v={S.rto} />], ['7 Delivery challan', <Badge v={S.challan} />]]} />
 
         <h4 style={{ margin: '4px 0 8px' }}>Initial approval {I && I.round > 1 ? `(round ${I.round})` : ''}</h4>
-        <Grid>
-          <Row k="Bike price (on-road)" v={rupees(d.bike_price)} />
-          <Row k="Approved discounted price" v={I?.status === 'APPROVED' ? rupees(I.discounted_price) : '—'} />
-          <Row k="Customer processing" v={I?.customer_processing == null ? '—' : I.customer_processing ? 'YES' : 'NO'} />
-          <Row k="ATW" v={I?.atw_allowed == null ? '—' : I.atw_allowed ? 'YES' : 'NO'} />
-          <Row k="Decided by" v={I?.decided_by ? `${I.decided_by} · ${fmtDateTime(I.decided_at)}` : null} />
-        </Grid>
+        <KV items={[['Bike price (on-road)', rupees(d.bike_price)],
+          ['Approved discounted price', I?.status === 'APPROVED' ? rupees(I.discounted_price) : '—'],
+          ['Customer processing', I?.customer_processing == null ? '—' : I.customer_processing ? 'YES' : 'NO'],
+          ['ATW', I?.atw_allowed == null ? '—' : I.atw_allowed ? 'YES' : 'NO'],
+          ['Decided by', I?.decided_by ? `${I.decided_by} · ${fmtDateTime(I.decided_at)}` : null]]} />
         {I?.status === 'REJECTED' && <div className="hint">Rejected: {I.remark}</div>}
         {I?.status === 'APPROVED' && !I.customer_processing && <div className="hint">Customer processing is NO — the file will not move to Insurance.</div>}
         {isPba && I?.status === 'REJECTED' && (<button className="btn btn-outline btn-sm" disabled={busy}
@@ -101,25 +96,21 @@ export default function OwnerFlowCard({ leadId, onChanged }) {
           </div>)}
 
         <h4 style={{ margin: '18px 0 8px' }}>PBA: payment &amp; documents</h4>
-        <Grid>
-          <Row k={P.kind === 'DOWN_PAYMENT' ? 'Down payment required' : 'Full payment required'} v={rupees(P.required)} />
-          <Row k="Paid by customer" v={rupees(P.paid_by_customer)} />
-          <Row k="Finance disbursed" v={`${rupees(P.finance_received)}${P.finance_bank ? ' · ' + P.finance_bank : ''}`} />
-          <Row k="Outstanding" v={rupees(P.outstanding)} />
-          <Row k="Documents" v={d.documents.ok ? 'Complete' : 'Missing: ' + d.documents.missing.join(', ')} />
-        </Grid>
+        <KV items={[[P.kind === 'DOWN_PAYMENT' ? 'Down payment required' : 'Full payment required', rupees(P.required)],
+          ['Paid by customer', rupees(P.paid_by_customer)],
+          ['Finance disbursed', `${rupees(P.finance_received)}${P.finance_bank ? ' · ' + P.finance_bank : ''}`],
+          ['Outstanding', rupees(P.outstanding)],
+          ['Documents', d.documents.ok ? 'Complete' : 'Missing: ' + d.documents.missing.join(', ')]]} />
         {S.insurance == null && I?.status === 'APPROVED' && I.customer_processing && <div className="hint">Waiting for the PBA — the file moves to Insurance automatically once the payment and all documents are in.</div>}
 
         <h4 style={{ margin: '18px 0 8px' }}>Final approval {Fn && Fn.round > 1 ? `(round ${Fn.round})` : ''}</h4>
         {!Fn && <div className="muted-note">Starts when Insurance uploads the policy PDF.</div>}
         {Fn && (<>
-          <Grid>
-            <Row k="Bike price / discounted" v={`${rupees(d.bike_price)} / ${rupees(d.discounted_price)}`} />
-            <Row k="Policy" v={d.insurance ? `${d.insurance.company || ''} ${d.insurance.policy_no || ''}` : null} />
-            <Row k="ATW" v={d.atw.quoted ? (d.atw.status ? pretty(d.atw.status) : 'Pending') : 'Not quoted'} />
-            <Row k="RTO" v={d.rto ? pretty(d.rto.status) + (d.rto.registration_no ? ' · ' + d.rto.registration_no : '') : 'Not yet'} />
-            <Row k="Decided by" v={Fn.decided_by ? `${Fn.decided_by} · ${fmtDateTime(Fn.decided_at)}` : null} />
-          </Grid>
+          <KV items={[['Bike price', rupees(d.bike_price)], ['Discounted price', rupees(d.discounted_price)],
+            ['Policy', d.insurance ? `${d.insurance.company || ''} ${d.insurance.policy_no || ''}` : null],
+            ['ATW', d.atw.quoted ? (d.atw.status ? pretty(d.atw.status) : 'Pending') : 'Not quoted'],
+            ['RTO', d.rto ? pretty(d.rto.status) + (d.rto.registration_no ? ' · ' + d.rto.registration_no : '') : 'Not yet'],
+            ['Decided by', Fn.decided_by ? `${Fn.decided_by} · ${fmtDateTime(Fn.decided_at)}` : null]]} />
           {d.insurance?.has_pdf && <button className="btn btn-outline btn-sm" onClick={openPolicy} style={{ marginBottom: 10 }}>View policy PDF</button>}
           {Fn.status === 'REJECTED' && <div className="hint">Rejected: {Fn.remark}</div>}
           {isPba && Fn.status === 'REJECTED' && (<button className="btn btn-outline btn-sm" disabled={busy}

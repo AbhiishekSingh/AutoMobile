@@ -1,5 +1,6 @@
 // Accounts: summary, payments + bank reconciliation, payables, refunds/cancellations, customer price breakup.
 // Owner / GM / Admin. All customer money is read live from the PBA payment records.
+import { confirmDialog } from '../../components/Dialog'
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../lib/api'
 import Layout from '../../components/Layout'
@@ -72,7 +73,7 @@ function Payments({ bp, can }) {
   const ids = Object.keys(sel).filter((k) => sel[k]).map(Number)
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
   async function recon() { try { const r = await api.post('/accounts/payments/reconcile', { payment_ids: ids, bank_ref: ref }); setM({ ok: true, text: `${r.data.reconciled} payment(s) reconciled.` }); setRef(''); load() } catch (e) { setM({ ok: false, text: err(e) }) } }
-  async function undo(id) { if (!window.confirm('Mark this payment as not reconciled?')) return; try { await api.delete(`/accounts/payments/${id}/reconcile`); load() } catch (e) { setM({ ok: false, text: err(e) }) } }
+  async function undo(id) { if (!(await confirmDialog({ title: 'Undo reconciliation?', message: 'Mark this payment as not reconciled?', confirmText: 'Yes, undo' }))) return; try { await api.delete(`/accounts/payments/${id}/reconcile`); load() } catch (e) { setM({ ok: false, text: err(e) }) } }
   const total = (rows || []).filter((r) => sel[r.payment_id]).reduce((a, r) => a + r.amount, 0)
   return (<div className="card">
     <div className="card-header" style={{ flexWrap: 'wrap', gap: 8 }}>

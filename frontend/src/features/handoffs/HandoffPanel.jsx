@@ -1,10 +1,12 @@
 // Insurance → RTO → Owner approval → ATW, for one lead. The same panel is used on the
 // PBA/CRE lead page and on the Owner / RTO detail page; what each role can DO is decided by
 // the role (and re-checked by the server — see app/modules/handoffs/router.py).
+import { askDialog } from '../../components/Dialog'
 import { useEffect, useState } from 'react'
 import api from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { fmtDate, fmtDateTime } from '../../components/ui'
+import KV, { flat } from '../../components/KV'
 
 const BADGE = { PENDING: 'badge-gray', IN_PROGRESS: 'badge-amber', IN_PROCESS: 'badge-amber',
                 COMPLETED: 'badge-green', REGISTERED: 'badge-green', APPROVED: 'badge-green', REJECTED: 'badge-red' }
@@ -30,6 +32,12 @@ function AddonPicker({ options, value, onChange }) {
     </details>)
 }
 const Row = ({ k, v }) => (<div><div className="muted-note">{k}</div><div style={{ fontWeight: 600 }}>{v || '—'}</div></div>)
+// Read-only details as a key-value table (4 columns); any button inside goes under the table.
+const Info = ({ children }) => {
+  const kids = flat(children)
+  const rows = kids.filter((c) => c && c.type === Row), rest = kids.filter((c) => c && c.type !== Row)
+  return (<><KV items={rows.map((r) => [r.props.k, r.props.v || '—'])} />{rest.length > 0 && <div style={{ marginBottom: 10 }}>{rest}</div>}</>)
+}
 
 export default function HandoffPanel({ leadId, onChanged }) {
   const { user } = useAuth()
@@ -100,7 +108,7 @@ export default function HandoffPanel({ leadId, onChanged }) {
     try {
       const r = await api.post(`/leads/${leadId}/delivery/link`)
       const url = r.data?.url || r.data?.link
-      try { await navigator.clipboard.writeText(url) } catch (_) { window.prompt('Copy this link', url) }
+      try { await navigator.clipboard.writeText(url) } catch (_) { await askDialog({ title: 'Copy this link', label: 'Link', defaultValue: url, confirmText: 'Done', cancelText: null, required: false }) }
       setMsg({ type: 'ok', text: 'Customer link copied.' }); load()
     } catch (e) { setMsg({ type: 'error', text: e.response?.data?.detail || 'Could not create the link.' }) }
   }
@@ -173,12 +181,15 @@ export default function HandoffPanel({ leadId, onChanged }) {
         {!I && <div className="muted-note" style={{ margin: '6px 0 14px' }}>Starts automatically when the Opportunity Status is BOOKING DONE.</div>}
         {I && I.status === 'COMPLETED' && (
           <div style={{ margin: '8px 0 14px' }}>
-            <Grid><Row k="Customer type" v={I.customer_type === 'MBO' ? 'MBO' : I.customer_type ? 'Customer' : null} /><Row k="Policy type" v={I.policy_type_label} /><Row k="Add-ons" v={(I.addon_labels || []).join(', ')} /><Row k="Policy no." v={I.policy_no} />
+            <Info><Row k="Customer type" v={I.customer_type === 'MBO' ? 'MBO' : I.customer_type ? 'Customer' : null} /><Row k="Policy type" v={I.policy_type_label} /><Row k="Add-ons" v={(I.addon_labels || []).join(', ')} /><Row k="Policy no." v={I.policy_no} />
+              <Row k="Policy status" v={I.policy_status === 'CANCELLED' ? 'CANCELLED' : 'Active'} />
+              {I.policy_status === 'CANCELLED' && <><Row k="Cancelled on" v={fmtDate(I.cancel_date)} /><Row k="Reason" v={I.cancel_remark} />
+                <Row k="Refund amount" v={I.refund_amount != null ? rupees(I.refund_amount) : null} /><Row k="Refund expected on" v={I.refund_expected_date ? fmtDate(I.refund_expected_date) : null} /></>}
               <Row k="Valid" v={`${fmtDate(I.policy_start)} → ${fmtDate(I.policy_expiry)}`} /><Row k="Premium" v={rupees(I.premium)} />
               <Row k="Nominee" v={`${I.nominee_name} (${I.nominee_age}), ${I.nominee_relation === 'Other' ? I.nominee_relation_other : I.nominee_relation}`} />
               <Row k="Hypothecation (HP)" v={I.hypothecation} />
               <Row k="Done by" v={`${I.completed_by || ''} · ${fmtDateTime(I.completed_at)}`} />
-              <div><button className="btn btn-outline btn-sm" onClick={openPolicy}>View insurance PDF</button></div></Grid>
+              <div><button className="btn btn-outline btn-sm" onClick={openPolicy}>View insurance PDF</button></div></Info>
           </div>)}
         {I && I.status !== 'COMPLETED' && (canInsurance ? (
           <div style={{ margin: '8px 0 14px' }}>
@@ -242,14 +253,14 @@ export default function HandoffPanel({ leadId, onChanged }) {
               </Grid>
               <div className="muted-note" style={{ marginTop: 6 }}>Chassis and engine numbers go to the Owner's ATW record, the insurance team and the RTO automatically.</div>
             </div>) : (
-            <div style={{ margin: '8px 0 14px' }}><Grid>
+            <div style={{ margin: '8px 0 14px' }}><Info>
               <Row k="Invoice no. / date" v={[p.invoice.invoice_no, fmtDate(p.invoice.invoice_date)].filter(Boolean).join(' · ')} />
               <Row k="Chassis no." v={p.invoice.chassis_no} /><Row k="Engine no." v={p.invoice.engine_no} />
               <Row k="Registration type" v={p.options.reg_types.find((o) => o.value === p.invoice.registration_type)?.label} />
               {p.invoice.registration_type === 'CHOICE' && <Row k="Choice number" v={p.invoice.choice_number} />}
               <Row k="Hypothecation (HP)" v={p.invoice.hypothecation} />
               <Row k="Bike delivery date" v={fmtDate(p.invoice.delivery_date)} />
-              {p.invoice.has_file && <div><button className="btn btn-outline btn-sm" onClick={openInvoice}>View invoice copy</button></div>}</Grid></div>)}
+              {p.invoice.has_file && <div><button className="btn btn-outline btn-sm" onClick={openInvoice}>View invoice copy</button></div>}</Info></div>)}
         </>)}
 
         {/* ---------- RTO ---------- */}
@@ -258,8 +269,8 @@ export default function HandoffPanel({ leadId, onChanged }) {
           <b>2. RTO registration</b>{R && <span className={'badge ' + BADGE[R.status]}>{R.status_label}</span>}
         </div>
         {!R && <div className="muted-note" style={{ margin: '6px 0 14px' }}>Starts when the insurance policy is uploaded.</div>}
-        {R && !canRto && (<div style={{ margin: '8px 0 14px' }}><Grid><Row k="Registration type" v={R.registration_type_label} />{R.registration_type === 'CHOICE' && <Row k="Choice number" v={R.choice_number} />}
-          <Row k="Registration no." v={R.registration_no} /><Row k="Registered on" v={fmtDate(R.registration_date)} /><Row k="Bike delivery date" v={fmtDate(R.delivery_date)} /></Grid></div>)}
+        {R && !canRto && (<div style={{ margin: '8px 0 14px' }}><Info><Row k="Registration type" v={R.registration_type_label} />{R.registration_type === 'CHOICE' && <Row k="Choice number" v={R.choice_number} />}
+          <Row k="Registration no." v={R.registration_no} /><Row k="Registered on" v={fmtDate(R.registration_date)} /><Row k="Bike delivery date" v={fmtDate(R.delivery_date)} /></Info></div>)}
         {R && canRto && (
           <div style={{ margin: '8px 0 14px' }}><Grid>
             <div className="field" style={{ marginBottom: 0 }}><label>Status</label>
@@ -282,12 +293,12 @@ export default function HandoffPanel({ leadId, onChanged }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <b>4. Owner approval</b>{A && <span className={'badge ' + BADGE[A.status]}>{pretty(A.status)}</span>}
         </div>
-        {A && (<div style={{ margin: '8px 0' }}><Grid>
+        {A && (<div style={{ margin: '8px 0' }}><Info>
           <Row k="Special approvals" v={A.items.length ? A.items.map((i) => p.options.special_items.find((o) => o.value === i)?.label || i).join(', ') : 'None'} />
           <Row k="Final delivery date" v={fmtDate(A.delivery_date)} /><Row k="Asked by" v={`${A.requested_by || ''} · ${fmtDateTime(A.requested_at)}`} />
           {A.note && <Row k="PBA note" v={A.note} />}
           {A.decided_at && <Row k="Decision" v={`${A.decided_by || ''} · ${fmtDateTime(A.decided_at)}`} />}
-          {A.decision_note && <Row k="Reason / note" v={A.decision_note} />}</Grid></div>)}
+          {A.decision_note && <Row k="Reason / note" v={A.decision_note} />}</Info></div>)}
         {isOwner && A?.status === 'PENDING' && (<div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0 14px' }}>
           <input className="input" style={{ flex: 1, minWidth: 200 }} placeholder="Note (required if rejecting)" value={note} onChange={(e) => setNote(e.target.value)} />
           <button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.post(`/leads/${leadId}/approval/decision`, { approve: true, note: note || null }), 'Approved.')}>Approve</button>
@@ -310,8 +321,8 @@ export default function HandoffPanel({ leadId, onChanged }) {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <b>5. ATW – 10 years engine warranty</b>{T.status && <span className={'badge ' + BADGE[T.status]}>{T.label}</span>}
           </div>
-          {T.status && (<div style={{ margin: '8px 0' }}><Grid><Row k="Vehicle" v={T.model_name} /><Row k="Chassis no." v={T.chassis_no || 'Not entered yet'} />
-            {T.decided_at && <Row k="Decided" v={`${T.decided_by || ''} · ${fmtDateTime(T.decided_at)}`} />}{T.decision_note && <Row k="Reason" v={T.decision_note} />}</Grid></div>)}
+          {T.status && (<div style={{ margin: '8px 0' }}><Info><Row k="Vehicle" v={T.model_name} /><Row k="Chassis no." v={T.chassis_no || 'Not entered yet'} />
+            {T.decided_at && <Row k="Decided" v={`${T.decided_by || ''} · ${fmtDateTime(T.decided_at)}`} />}{T.decision_note && <Row k="Reason" v={T.decision_note} />}</Info></div>)}
           {isOwner && T.status === 'PENDING' && (<div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0' }}>
             <input className="input" style={{ flex: 1, minWidth: 200 }} placeholder="Note (required if rejecting)" value={note} onChange={(e) => setNote(e.target.value)} />
             <button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.post(`/leads/${leadId}/atw/decision`, { approve: true, note: note || null }), 'ATW approved.')}>Approve ATW</button>
@@ -327,9 +338,9 @@ export default function HandoffPanel({ leadId, onChanged }) {
             <b>6. Delivery receipt</b>{D.delivered && <span className="badge badge-green">Delivered</span>}
           </div>
           {D.delivered ? (<div style={{ margin: '8px 0' }}>
-            <Grid><Row k="Receipt no." v={D.receipt_no} /><Row k="Delivery date" v={fmtDate(D.delivery_date)} />
+            <Info><Row k="Receipt no." v={D.receipt_no} /><Row k="Delivery date" v={fmtDate(D.delivery_date)} />
               <Row k="Generated" v={`${D.generated_by || ''} · ${fmtDateTime(D.generated_at)}`} />
-              <Row k="Customer acknowledgement" v={D.agreed_at ? `Agreed · ${fmtDateTime(D.agreed_at)}` : 'Not yet agreed'} /></Grid>
+              <Row k="Customer acknowledgement" v={D.agreed_at ? `Agreed · ${fmtDateTime(D.agreed_at)}` : 'Not yet agreed'} /></Info>
             {D.override && <div className="hint" style={{ margin: '8px 0' }}>Allowed by the Owner ({D.override.by}) despite: {D.override.pending_then}. Reason: {D.override.reason}</div>}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
               <button className="btn btn-outline btn-sm" onClick={() => openPdf('receipt.pdf')}>View receipt</button>

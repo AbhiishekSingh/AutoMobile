@@ -47,7 +47,7 @@ def decide_initial(db, lead: Lead, *, approve: bool, discounted_price, customer_
     row = get_stage(db, lead.lead_id, "INITIAL")
     if not row:
         raise HTTPException(404, "This booking has no initial approval request")
-    if hs.get_case(db, InsuranceCase, lead.lead_id):
+    if row.status != "PENDING" and hs.get_case(db, InsuranceCase, lead.lead_id):
         raise HTTPException(400, "The file has already moved to Insurance, so the initial approval can't be changed")
     remark = (remark or "").strip() or None
     if approve:
@@ -218,6 +218,78 @@ def decide_final(db, lead: Lead, *, approve: bool, remark, user) -> OwnerStageAp
     return row
 
 
+# ---------- undo (2 minutes) / revoke (Owner or Admin, with a reason) ----------
+UNDO_SECONDS = 120
+
+
+def _blockers(db, lead: Lead, stage: str) -> list:
+    """Work that has already been done on the strength of an APPROVED decision."""
+    from app.modules.handoffs.models import RtoCase as _Rto
+    out = []
+    if lead.enquiry_stage in (EnquiryStage.DELIVERED, EnquiryStage.CLOSED):
+        out.append("the bike has already been delivered / the file is closed")
+    if stage == "INITIAL" and hs.get_case(db, InsuranceCase, lead.lead_id):
+        out.append("the file has already moved to Insurance")
+    if stage == "FINAL":
+        rto = hs.get_case(db, _Rto, lead.lead_id)
+        if rto and rto.status != "PENDING":
+            out.append("the RTO has already started work on this file")
+    return out
+
+
+def revoke(db, lead: Lead, stage: str, user, reason, override: bool = False, undo: bool = False):
+    """Take a decision back: the request goes back to PENDING and the PBA is told.
+    undo   : the deciding Owner, within 2 minutes, no reason needed.
+    revoke : Owner or Admin, any time, reason required; if work was already done the caller must pass override."""
+    from datetime import timedelta
+    from app.modules.handoffs.models import OwnerApproval, RtoCase as _Rto
+    stage = stage.upper()
+    if stage not in ("INITIAL", "FINAL", "SPECIAL"):
+        raise HTTPException(404, "Unknown approval")
+    row = hs.get_case(db, OwnerApproval, lead.lead_id) if stage == "SPECIAL" else get_stage(db, lead.lead_id, stage)
+    if not row:
+        raise HTTPException(404, "Nothing to take back")
+    if row.status not in ("APPROVED", "REJECTED"):
+        raise HTTPException(400, "This request is already waiting for a decision")
+    reason = (reason or "").strip()
+    if undo:
+        if row.decided_by_user_id != user.user_id or not row.decided_at or now_ist() - row.decided_at > timedelta(seconds=UNDO_SECONDS):
+            raise HTTPException(400, "The 2 minutes to undo are over. Use Revoke and write the reason")
+    elif len(reason) < 3:
+        raise HTTPException(400, "Write the reason for taking this decision back")
+    was = row.status
+    blockers = _blockers(db, lead, stage) if was == "APPROVED" else []
+    if blockers and not override:
+        raise HTTPException(409, "Work has already been done on this approval: " + "; ".join(blockers) + ".")
+    # put the request back
+    row.status = "PENDING"
+    row.decided_by_user_id = row.decided_at = None
+    if stage == "SPECIAL":
+        row.decision_note = None
+    else:
+        row.remark = None
+    if stage == "INITIAL" and was == "APPROVED":
+        atw = hs.get_case(db, AtwApproval, lead.lead_id)
+        if atw and atw.decision_note == "Decided with the initial approval":
+            atw.status, atw.decided_by_user_id, atw.decided_at, atw.decision_note = "PENDING", None, None, None
+    if stage == "FINAL" and was == "APPROVED":
+        rto = hs.get_case(db, _Rto, lead.lead_id)
+        if rto and rto.status == "PENDING":
+            db.delete(rto)
+    db.flush()
+    label = {"INITIAL": "initial approval", "FINAL": "final approval", "SPECIAL": "special case approval"}[stage]
+    how = "withdrawn (corrected)" if undo else "taken back"
+    msg = f"{hs._who(lead)}: the {label} ({was.lower()}) was {how} by {user.full_name}" + (f" - {reason}." if reason else ".") \
+          + " Please wait for the new decision."
+    ids = [lead.assigned_user_id]
+    if stage == "FINAL" and was == "APPROVED":
+        ids += hs._ids(db, [Role.RTO])
+    if blockers:
+        msg += " (Done with override: " + "; ".join(blockers) + ".)"
+    hs._notify(db, ids, NotificationType.APPROVAL_DECIDED, f"{label.capitalize()} {how}", msg, lead, user.user_id)
+    return row, was
+
+
 # ---------- views ----------
 def _person(u): return u.full_name if u else None
 
@@ -365,30 +437,58 @@ def journey(db, lead: Lead, money: bool = True) -> dict:
             "steps": [{"key": k, "label": l, "dept": w, "status": s_, "detail": d} for k, l, w, s_, d in steps]}
 
 
+def _name_of(db, uid):
+    u = db.get(AppUser, uid) if uid else None
+    return u.full_name if u else None
+
+
 def approval_cards(db, stage: str, status: str, page: int, size: int) -> dict:
-    """Owner's queue: one row per approval (initial or final) with what is needed to decide. Paginated."""
-    base = db.query(OwnerStageApproval, Lead).join(Lead, Lead.lead_id == OwnerStageApproval.lead_id)
+    """Owner's queue: one row per approval - Initial, Final or Special case - with what is needed to decide. Paginated."""
+    from datetime import datetime
+    from app.modules.handoffs.models import OwnerApproval
+    from app.modules.handoffs.service import SPECIAL_ITEMS
+    use_stage, use_sp = stage in ("ALL", "INITIAL", "FINAL"), stage in ("ALL", "SPECIAL")
+    sb = db.query(OwnerStageApproval, Lead).join(Lead, Lead.lead_id == OwnerStageApproval.lead_id)
     if stage in ("INITIAL", "FINAL"):
-        base = base.filter(OwnerStageApproval.stage == stage)
-    counts = {k: base.filter(OwnerStageApproval.status == k).count() for k in ("PENDING", "APPROVED", "REJECTED")}
-    q = base.filter(OwnerStageApproval.status == status) if status in counts else base
-    total = q.count()
-    order = OwnerStageApproval.requested_at.asc() if status == "PENDING" else OwnerStageApproval.decided_at.desc().nullslast()
-    rows = q.order_by(order).offset((page - 1) * size).limit(size).all()
+        sb = sb.filter(OwnerStageApproval.stage == stage)
+    pb = db.query(OwnerApproval, Lead).join(Lead, Lead.lead_id == OwnerApproval.lead_id)
+    counts = {k: (sb.filter(OwnerStageApproval.status == k).count() if use_stage else 0)
+                 + (pb.filter(OwnerApproval.status == k).count() if use_sp else 0) for k in ("PENDING", "APPROVED", "REJECTED")}
+    filt = (lambda q, m: q.filter(m.status == status)) if status in counts else (lambda q, m: q)
+    sq, pq = filt(sb, OwnerStageApproval), filt(pb, OwnerApproval)
+    total = (sq.count() if use_stage else 0) + (pq.count() if use_sp else 0)
+    need = page * size
+    pend = status == "PENDING"
+    pool = []
+    for use, q, M in ((use_stage, sq, OwnerStageApproval), (use_sp, pq, OwnerApproval)):
+        if not use:
+            continue
+        order = M.requested_at.asc() if pend else M.decided_at.desc().nullslast()
+        pool += [(ap, lead, M is OwnerApproval) for ap, lead in q.order_by(order).limit(need).all()]
+    if pend:
+        pool.sort(key=lambda t: t[0].requested_at or datetime.min)
+    else:
+        pool.sort(key=lambda t: (t[0].decided_at is not None, t[0].decided_at or datetime.min), reverse=True)
     out = []
-    for ap, lead in rows:
+    for ap, lead, special in pool[(page - 1) * size: page * size]:
         qt = pay_svc.latest_quotation(db, lead.lead_id)
         card = {"lead_id": lead.lead_id, "enquiry_no": lead.enquiry_no, "customer_name": lead.customer.full_name,
                 "mobile": lead.customer.phone, "city": lead.customer.city,
                 "branch": lead.branch.name if lead.branch else None,
-                "pba": (lambda u: u.full_name if u else None)(db.get(AppUser, lead.assigned_user_id) if lead.assigned_user_id else None),
+                "pba": _name_of(db, lead.assigned_user_id),
                 "model": lead.model.name if lead.model else None, "color": lead.color,
-                "on_road_price": qt.on_road_price if qt else None, "discounted_price": ap.discounted_price,
+                "on_road_price": qt.on_road_price if qt else None,
                 "payment_type": (qt.payment_type if qt else None), "down_payment": qt.down_payment if qt else None,
                 "finance_bank": qt.finance_bank_name if qt else None,
-                "atw_quoted": bool(qt and qt.engine_warranty_years == 10), "since": ap.requested_at,
-                "round": ap.round_no, "stage": ap.stage, "status": ap.status, "decided_at": ap.decided_at,
-                "decided_by": ap.decided_by.full_name if ap.decided_by else None, "remark": ap.remark,
-                "customer_processing": ap.customer_processing, "atw_allowed": ap.atw_allowed}
+                "atw_quoted": bool(qt and qt.engine_warranty_years == 10), "since": ap.requested_at, "status": ap.status,
+                "decided_at": ap.decided_at, "decided_by": ap.decided_by.full_name if ap.decided_by else None}
+        if special:
+            card.update({"discounted_price": None, "round": 1, "stage": "SPECIAL", "remark": ap.decision_note,
+                         "items": [SPECIAL_ITEMS.get(i, i) for i in (ap.special_items or "").split(",") if i],
+                         "note": ap.note, "delivery_date": ap.delivery_date.isoformat() if ap.delivery_date else None,
+                         "customer_processing": None, "atw_allowed": None})
+        else:
+            card.update({"discounted_price": ap.discounted_price, "round": ap.round_no, "stage": ap.stage, "remark": ap.remark,
+                         "customer_processing": ap.customer_processing, "atw_allowed": ap.atw_allowed})
         out.append(card)
     return {"total": total, "page": page, "page_size": size, "counts": counts, "rows": out}

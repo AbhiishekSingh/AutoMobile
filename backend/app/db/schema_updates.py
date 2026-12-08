@@ -85,6 +85,7 @@ def apply_schema_updates(engine) -> None:
                                              InvoiceDetail, OwnerApproval, RtoCase)
     from app.modules.payments.models import Booking, Payment
     from app.modules.stock.models import StockItem, StockMovement
+    from app.modules.vstock.models import StockUnit, StockUnitEvent
     from app.modules.targets.models import SalesTarget
     from app.modules.whatsapp.models import DealerLink, WhatsappMessage
     from app.modules.users.models import Department, UserBranch
@@ -96,6 +97,9 @@ def apply_schema_updates(engine) -> None:
 
     with engine.begin() as conn:
         conn.execute(text("ALTER TABLE lead ADD COLUMN IF NOT EXISTS branch_code VARCHAR"))
+        conn.execute(text("ALTER TABLE stock_item ADD COLUMN IF NOT EXISTS sub_type VARCHAR NOT NULL DEFAULT ''"))
+        conn.execute(text("ALTER TABLE stock_item ADD COLUMN IF NOT EXISTS price INTEGER"))
+        conn.execute(text("ALTER TABLE stock_item ADD COLUMN IF NOT EXISTS details TEXT"))
         conn.execute(text("ALTER TABLE lead_followup ADD COLUMN IF NOT EXISTS call_outcome VARCHAR"))
         conn.execute(text("ALTER TABLE rto_case ADD COLUMN IF NOT EXISTS choice_number VARCHAR"))
         conn.execute(text("ALTER TABLE insurance_case ADD COLUMN IF NOT EXISTS docs_verified_at TIMESTAMP"))
@@ -136,7 +140,7 @@ def apply_schema_updates(engine) -> None:
                                                     InsuranceCase.__table__, InsurancePolicyHistory.__table__, RtoCase.__table__,
                                                     OwnerApproval.__table__, AtwApproval.__table__,
                                                     InvoiceDetail.__table__, DeliveryRecord.__table__,
-                                                    StockItem.__table__, StockMovement.__table__,
+                                                    StockItem.__table__, StockMovement.__table__, StockUnit.__table__, StockUnitEvent.__table__,
                                                     SalesTarget.__table__, WhatsappMessage.__table__, DealerLink.__table__])
         # "I AGREE" columns on payment (table may already exist without them)
         for col, typ in (("agree_token", "VARCHAR"), ("agreed_at", "TIMESTAMP"), ("agreed_ip", "VARCHAR"),

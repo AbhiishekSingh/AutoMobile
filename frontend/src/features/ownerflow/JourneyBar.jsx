@@ -2,6 +2,7 @@
 // Same component for every department; <JourneySteps j=.../> is also used inside the Owner approval screen.
 import { useEffect, useState } from 'react'
 import api from '../../lib/api'
+import KV from '../../components/KV'
 
 const SHORT = { followup: 'Follow-up', testride: 'Test ride', initial: 'Owner OK', paydocs: 'Pay & docs', final: 'Final OK' }
 const COLOR = { DONE: '#1f8a4c', CURRENT: '#e09a00', REJECTED: '#d64545', WAITING: '#c9ced6' }
@@ -36,18 +37,16 @@ export function JourneySteps({ j, vertical = false }) {
   const BG = { DONE: '#e3f5ea', CURRENT: '#fff1d6', REJECTED: '#fde4e4', WAITING: '#f0f2f6' }
   const FG = { DONE: '#17673a', CURRENT: '#8a5a00', REJECTED: '#b3261e', WAITING: '#8a93a0' }
   const MARK = { DONE: '✓ ', CURRENT: '● ', REJECTED: '✕ ', WAITING: '' }
-  const clip = 'polygon(0 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 0 100%, 14px 50%)'
+  const clip = 'polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%, 8px 50%)'
   return (
-    <div style={{ overflowX: 'auto', paddingBottom: 2 }}>
-      <div style={{ display: 'flex', minWidth: j.steps.length * 96 }}>
-        {j.steps.map((s, i) => (
-          <div key={s.key} title={`${s.label} — ${s.dept}${s.detail ? ' — ' + s.detail : ''}`}
-               style={{ flex: '1 1 0', minWidth: 0, background: BG[s.status], color: FG[s.status], fontWeight: 700, fontSize: 12.5,
-                        padding: '13px 20px', marginLeft: i ? -8 : 0, clipPath: clip, whiteSpace: 'nowrap', textAlign: 'center',
-                        overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {MARK[s.status]}{SHORT[s.key] || s.label}
-          </div>))}
-      </div>
+    <div style={{ display: 'flex', flexWrap: 'nowrap' }}>
+      {j.steps.map((s, i) => (
+        <div key={s.key} title={`${s.label} — ${s.dept}${s.detail ? ' — ' + s.detail : ''}`}
+             style={{ flex: '1 1 0', minWidth: 0, background: BG[s.status], color: FG[s.status], fontWeight: 700, fontSize: 11.5,
+                      padding: '6px 6px 6px 12px', marginLeft: i ? -4 : 0, clipPath: clip, whiteSpace: 'nowrap', textAlign: 'center',
+                      overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {MARK[s.status]}{SHORT[s.key] || s.label}
+        </div>))}
     </div>)
 }
 
@@ -83,14 +82,11 @@ export default function JourneyBar({ leadId, refreshKey, cards = false }) {
           {!cards && j.now && <> · <b style={{ color: j.now.rejected ? '#b3261e' : '#8a5a00' }}>{j.now.rejected ? 'Rejected at' : 'Now'}: {j.now.step} — with {j.now.department}</b></>}</div>
       </div>
       {cards && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 14, marginBottom: 14 }}>
-          <Tile label="Stage" value={j.now ? j.now.step : niceStage(sm.stage) || 'Complete'} chip={nowChip} />
-          <Tile label="Bike" value={j.model ? j.model + (j.color ? ' · ' + j.color : '') : '—'}
-                sub={sm.other_models?.length ? '+ ' + sm.other_models.join(', ') + ' asked' : null} />
-          {sm.on_road_price !== undefined && <Tile label="On-road price" value={inr(sm.on_road_price)} sub={sm.quotation_no || 'No quotation yet'} />}
-          {sm.total_paid !== undefined && <Tile label="Paid so far" value={inr(sm.total_paid)} sub={sm.booking_no || 'Not booked yet'} />}
-        </div>)}
-      <div style={{ background: '#fff', border: '1px solid #edf0f4', borderRadius: 16, padding: '14px 18px' }}>
+        <KV items={[['Stage', <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>{j.now ? j.now.step : niceStage(sm.stage) || 'Complete'}{nowChip}</span>],
+          ['Bike', (j.model ? j.model + (j.color ? ' · ' + j.color : '') : '—') + (sm.other_models?.length ? '  (+ ' + sm.other_models.join(', ') + ' asked)' : '')],
+          sm.on_road_price !== undefined && ['On-road price', inr(sm.on_road_price) + (sm.quotation_no ? ' · ' + sm.quotation_no : '')],
+          sm.total_paid !== undefined && ['Paid so far', inr(sm.total_paid) + (sm.booking_no ? ' · ' + sm.booking_no : ' · Not booked yet')]]} />)}
+      <div style={{ background: '#fff', border: '1px solid #edf0f4', borderRadius: 12, padding: '8px 10px' }}>
         <JourneySteps j={j} />
       </div>
     </div>

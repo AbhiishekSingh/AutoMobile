@@ -1,163 +1,246 @@
-// Monthly booking targets per PBA and bike model. Owner/GM/Admin edit; PBA/CRE view.
-import { useEffect, useMemo, useState } from 'react'
+// Monthly booking targets per PBA and bike model. Owner/GM/Admin set them; PBA/CRE view.
+// Cards follow the same look as the other report pages (soft tiles, round icon circles, clean rows).
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import Layout from '../../components/Layout'
 import { Loading } from '../../components/ui'
 import api from '../../lib/api'
 
-const thisMonth = () => new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 7)
-const shiftMonth = (m, n) => { const [y, mo] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mo - 1 + n, 1)); return d.toISOString().slice(0, 7) }
-const niceMonth = (m) => new Date(m + '-01T00:00:00Z').toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-const tone = (pct, expected) => (pct === null ? '#9aa3b0' : pct >= expected ? '#1f8a4c' : pct >= expected * 0.7 ? '#e09a00' : '#d93025')
+const istNow = () => new Date(Date.now() + 330 * 60 * 1000)
+const thisMonth = () => istNow().toISOString().slice(0, 7)
+const initials = (n) => (n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('')
+const pctColor = (p) => (p == null ? '#94a3b8' : p >= 100 ? '#16a34a' : p >= 60 ? '#2563eb' : p >= 30 ? '#f59e0b' : '#ef4444')
 
 const CSS = `
-.tg-seg{display:inline-flex;align-items:center;gap:6px}
-.tg-hero{background:linear-gradient(135deg,#1d4fa8,#2f80ed);color:#fff;border-radius:16px;padding:18px 22px}
-.tg-kpi{background:#fff;border:1px solid #edf0f4;border-radius:16px;padding:16px 18px}
-.tg-kpi .l{color:#7c8696;font-size:12.5px;font-weight:600}.tg-kpi .v{font-size:26px;font-weight:800;margin-top:4px;color:#1c2740}
-.tg-bar{height:9px;border-radius:5px;background:#eef0f4;overflow:hidden;position:relative}.tg-bar i{display:block;height:100%;border-radius:5px}
-.tg-row{display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(160px,2fr) 90px 90px auto;gap:14px;align-items:center;padding:13px 20px;border-top:1px solid #f1f3f6}
-.tg-cells{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px;padding:6px 20px 18px;background:#fafbfd;border-top:1px solid #f1f3f6}
-.tg-cell{background:#fff;border:1px solid #e5e9f0;border-radius:10px;padding:8px 10px}
-.tg-cell .n{font-size:11.5px;font-weight:700;color:#6b7686;text-transform:uppercase;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tg-cell input{width:100%;border:1px solid #dfe3ea;border-radius:8px;padding:6px 8px;font:inherit;font-weight:700;margin:5px 0 2px}
-.tg-chip{display:inline-block;border-radius:99px;padding:2px 10px;font-size:12px;font-weight:700;background:#eef3fc;color:#2459c4;margin:0 6px 6px 0}
-.tg-save{position:sticky;bottom:0;z-index:5;background:#fff;border:1px solid #dfe3ea;border-radius:14px;padding:12px 18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;box-shadow:0 -6px 24px rgba(20,40,80,.08);margin-top:14px}
-@media(max-width:900px){.tg-row{grid-template-columns:1fr 1fr;row-gap:8px}.tg-row .tg-barcol{grid-column:1/-1}}
+.tg{--line:#e6ebf4;--ink:#1e293b;--mut:#64748b}
+.tg-bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:16px}
+.tg-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:8px}
+.tg-tile{border-radius:14px;padding:16px 18px;display:flex;gap:14px;align-items:center;min-width:0}
+.tg-tile .ic{width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.7);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0}
+.tg-tile .l{font-size:12px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;opacity:.9}
+.tg-tile .n{font-size:28px;font-weight:700;line-height:1.15;margin-top:2px}
+.tg-tile .s{font-size:12px;opacity:.85;margin-top:2px}
+.tg-prog{height:6px;border-radius:6px;background:rgba(255,255,255,.65);overflow:hidden;margin-top:8px}.tg-prog i{display:block;height:100%;border-radius:6px;background:currentColor}
+.tg-card{background:#fff;border:1px solid var(--line);border-radius:14px;margin-bottom:16px;overflow:hidden}
+.tg-ch{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.tg-h{font-size:15px;font-weight:700;color:var(--ink);letter-spacing:.02em;text-transform:uppercase}.tg-hs{font-size:12.5px;color:var(--mut)}
+.tg-row{display:grid;grid-template-columns:minmax(150px,1.1fr) minmax(160px,2fr) 70px 90px 70px auto;gap:14px;align-items:center;padding:14px 18px;border-bottom:1px solid #eef1f7}
+.tg-row:last-child{border-bottom:0}
+.tg-who{display:flex;gap:12px;align-items:center;min-width:0}
+.tg-av{width:42px;height:42px;border-radius:50%;background:#dbeafe;color:#1d4ed8;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.tg-nm{font-weight:700;color:var(--ink);font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tg-br{font-size:12px;color:var(--mut)}
+.tg-track{height:8px;border-radius:8px;background:#e8edf5;overflow:hidden}.tg-track i{display:block;height:100%;border-radius:8px}
+.tg-cap{font-size:12px;color:var(--mut);margin-top:5px}
+.tg-num{text-align:right}.tg-num small{display:block;font-size:11px;color:var(--mut);font-weight:500}.tg-num b{font-size:17px;color:var(--ink)}
+.tg-btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 14px;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inherit;white-space:nowrap}
+.tg-btn:hover{background:#f8fafc}.tg-btn.pri{background:#2563eb;border-color:#2563eb;color:#fff}.tg-btn:disabled{opacity:.5;cursor:default}
+.tg-chips{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;padding-top:2px}
+.tg-chip{border-radius:8px;padding:5px 10px;font-size:12px;background:#f3f6fb;color:var(--ink)}.tg-chip b{font-weight:700}
+.tg-mgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;padding:16px 18px}
+.tg-m{border:1px solid var(--line);border-radius:12px;padding:14px 16px;min-width:0}
+.tg-m .t{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.tg-m .t b{font-size:15px;color:var(--ink)}.tg-m .t span{font-weight:700}
+.tg-m .by{margin-top:10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 10px;font-size:12.5px;color:var(--mut)}
+.tg-m .by b{color:var(--ink);text-align:right;white-space:nowrap}.tg-m .by span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tg-tw{overflow-x:auto}
+.tg-t{width:100%;border-collapse:collapse;font-size:13.5px}
+.tg-t th{text-align:center;font-weight:600;color:#475569;padding:10px 12px;background:#fbfcfe;border-bottom:1px solid var(--line);font-size:12.5px}
+.tg-t th:first-child,.tg-t td:first-child{text-align:left;position:sticky;left:0;background:#fff;font-weight:600;color:var(--ink)}
+.tg-t th:first-child{background:#fbfcfe}
+.tg-t td{padding:10px 12px;border-bottom:1px solid #eef1f7;text-align:center;color:var(--ink)}
+.tg-t td .a{font-weight:700}.tg-t td .tt{color:var(--mut)}
+.tg-t tr.tot td{font-weight:700;background:#fbfcfe}
+.tg-empty{padding:26px;text-align:center;color:#94a3b8;font-size:13.5px}
+.tg-ov{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:200;display:flex;align-items:center;justify-content:center;padding:16px}
+.tg-dlg{background:#fff;border-radius:16px;width:min(520px,100%);max-height:90vh;display:flex;flex-direction:column;box-shadow:0 24px 60px rgba(15,23,42,.25)}
+.tg-dh{padding:16px 20px;border-bottom:1px solid var(--line)}.tg-dh b{font-size:16px;color:var(--ink)}
+.tg-db{padding:14px 20px;overflow-y:auto;display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:10px 14px;align-items:center}
+.tg-db label{font-size:13.5px;color:var(--ink)}.tg-db small{display:block;color:var(--mut);font-size:11.5px}
+.tg-db input{width:100%;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:14px;font-family:inherit;text-align:right}
+.tg-df{padding:14px 20px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px}
+@media(max-width:900px){.tg-row{grid-template-columns:1fr 1fr}.tg-row .tg-bw{grid-column:1/-1}}
 `
 
 export default function TargetsPage() {
   const [month, setMonth] = useState(thisMonth())
   const [d, setD] = useState(null)
-  const [edit, setEdit] = useState({})      // "uid:mid" -> string
-  const [msg, setMsg] = useState(null)
+  const [open, setOpen] = useState(null)       // PBA whose per-model chips are expanded
+  const [dlg, setDlg] = useState(null)         // { pba, vals }
   const [busy, setBusy] = useState(false)
-  const [open, setOpen] = useState(null)    // PBA row whose model targets are open
-  const [branch, setBranch] = useState('')
-  const [branches, setBranches] = useState([])
+  const [msg, setMsg] = useState(null)
+  const [q, setQ] = useState('')              // search PBAs
+  const [shown, setShown] = useState(10)      // PBAs shown in the list
+  const [mdlg, setMdlg] = useState(null)      // model whose full PBA list is open
+  const [mq, setMq] = useState('')
 
-  const load = () => { setD(null); setEdit({}); setOpen(null); api.get('/targets', { params: { month } }).then((r) => setD(r.data)).catch(() => setD(false)) }
+  const load = () => { setD(null); api.get('/targets', { params: { month } }).then((r) => setD(r.data)).catch(() => setD(false)) }
   useEffect(() => { load() }, [month])
-  useEffect(() => { api.get('/me/branches').then((r) => setBranches(r.data)).catch(() => setBranches([])) }, [])
 
-  const rows = useMemo(() => (d ? d.pbas.filter((p) => !branch || String(p.branch_id) === branch) : []), [d, branch])
+  const calc = useMemo(() => {
+    if (!d) return null
+    const pbas = d.pbas || [], models = d.models || []
+    const totT = pbas.reduce((a, p) => a + p.target, 0), totA = pbas.reduce((a, p) => a + p.achieved, 0)
+    const byModel = models.map((m) => {
+      const per = pbas.map((p) => ({ id: p.user_id, name: p.name, t: p.cells[m.id]?.target || 0, a: p.cells[m.id]?.achieved || 0 }))
+      const t = per.reduce((x, c) => x + c.t, 0), a = per.reduce((x, c) => x + c.a, 0)
+      return { ...m, per, t, a, pct: t ? Math.round(a * 100 / t) : null }
+    })
+    return { totT, totA, byModel }
+  }, [d])
 
   if (d === null) return <Layout title="Targets"><Loading /></Layout>
   if (d === false) return <Layout title="Targets"><div className="hint">Could not load targets.</div></Layout>
 
-  const past = month < thisMonth()
-  const current = month === thisMonth()
-  const canEdit = d.can_edit && !past
-  const key = (u, m) => `${u}:${m}`
-  const val = (p, m) => edit[key(p.user_id, m)] ?? String(p.cells[m]?.target ?? 0)
-  const num = (p, m) => Math.max(0, parseInt(val(p, m) || '0', 10) || 0)
-  const pTarget = (p) => d.models.reduce((a, m) => a + num(p, m.id), 0)   // includes unsaved edits
-  const dirty = Object.keys(edit).length
-  const bName = (id) => branches.find((b) => b.branch_id === id)?.name?.replace(/^S\.?K\.? ?KTM /i, '') || ''
-
-  const totT = rows.reduce((a, p) => a + pTarget(p), 0), totA = rows.reduce((a, p) => a + p.achieved, 0)
-  const pct = totT ? Math.round(totA * 100 / totT) : null
+  const now = istNow(), cur = thisMonth()
   const [yy, mm] = month.split('-').map(Number)
-  const daysIn = new Date(yy, mm, 0).getDate()
-  const dayNow = current ? Math.min(daysIn, new Date(Date.now() + 330 * 60 * 1000).getUTCDate()) : daysIn
-  const expected = past ? 100 : Math.round(dayNow * 100 / daysIn)
-  const left = Math.max(0, daysIn - dayNow)
-  const perDay = left && totT > totA ? ((totT - totA) / left).toFixed(1) : null
-  const byModel = d.models.map((m) => ({ ...m, t: rows.reduce((a, p) => a + num(p, m.id), 0), a: rows.reduce((a, p) => a + (p.cells[m.id]?.achieved || 0), 0) }))
+  const dim = new Date(Date.UTC(yy, mm, 0)).getUTCDate()
+  const isCur = month === cur, past = month < cur
+  const day = isCur ? now.getUTCDate() : past ? dim : 0
+  const daysLeft = isCur ? dim - day : past ? 0 : dim
+  const expected = Math.round(day * 100 / dim)
+  const { totT, totA, byModel } = calc
+  const ach = totT ? Math.round(totA * 100 / totT) : null
+  const canEdit = d.can_edit && !past
+  const listPbas = d.pbas.filter((p) => !q.trim() || p.name.toLowerCase().includes(q.trim().toLowerCase()))
+  const monthLabel = new Date(Date.UTC(yy, mm - 1, 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 
+  function openDlg(p) {
+    const vals = {}; d.models.forEach((m) => { vals[m.id] = String(p.cells[m.id]?.target ?? 0) })
+    setMsg(null); setDlg({ pba: p, vals })
+  }
   async function save() {
     setBusy(true); setMsg(null)
     try {
-      const cells = Object.entries(edit).map(([k, v]) => { const [u, m] = k.split(':'); return { user_id: +u, model_id: +m, qty: Math.max(0, parseInt(v || '0', 10) || 0) } })
+      const cells = d.models.map((m) => ({ user_id: dlg.pba.user_id, model_id: m.id, qty: Math.max(0, parseInt(dlg.vals[m.id] || '0', 10) || 0) }))
       await api.put('/targets', { month, cells })
-      await load(); setMsg({ ok: true, text: `Targets saved for ${niceMonth(month)}.` })
-    } catch (e) { setMsg({ ok: false, text: e.response?.data?.detail || 'Could not save.' }) } finally { setBusy(false) }
-  }
-  async function copyLast() {
-    setMsg(null)
-    try {
-      const r = await api.get('/targets', { params: { month: shiftMonth(month, -1) } })
-      const next = {}
-      r.data.pbas.forEach((p) => d.models.forEach((m) => { const t = p.cells[m.id]?.target || 0; if (t !== (d.pbas.find((x) => x.user_id === p.user_id)?.cells[m.id]?.target || 0)) next[key(p.user_id, m.id)] = String(t) }))
-      if (!Object.keys(next).length) { setMsg({ ok: false, text: `Nothing to copy: ${niceMonth(shiftMonth(month, -1))} has the same targets or none.` }); return }
-      setEdit({ ...edit, ...next }); setMsg({ ok: true, text: `Copied from ${niceMonth(shiftMonth(month, -1))}. Check the numbers, then press Save.` })
-    } catch (e) { setMsg({ ok: false, text: 'Could not read last month.' }) }
+      setDlg(null); load()
+    } catch (e) { setMsg(e.response?.data?.detail || 'Could not save.') } finally { setBusy(false) }
   }
 
   return (
     <Layout title="Targets" sub="Booking target vs achievement, by PBA and model">
       <style>{CSS}</style>
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 16 }}>
-        <div className="tg-seg">
-          <button className="btn btn-outline btn-sm" onClick={() => setMonth(shiftMonth(month, -1))}>◀</button>
-          <b style={{ minWidth: 130, textAlign: 'center', fontSize: 15 }}>{niceMonth(month)}</b>
-          <button className="btn btn-outline btn-sm" onClick={() => setMonth(shiftMonth(month, 1))}>▶</button>
-          {!current && <button className="btn btn-outline btn-sm" onClick={() => setMonth(thisMonth())}>This month</button>}
+      <div className="tg">
+        <div className="tg-bar">
+          <input className="input" type="month" style={{ maxWidth: 180 }} value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
+          {d.can_edit && past && <span className="muted-note">Past months can't be changed.</span>}
         </div>
-        {d.can_edit && branches.length > 1 && (
-          <select className="input" style={{ maxWidth: 220 }} value={branch} onChange={(e) => setBranch(e.target.value)}>
-            <option value="">All branches</option>{branches.map((b) => <option key={b.branch_id} value={b.branch_id}>{b.name}</option>)}</select>)}
-        <span style={{ flex: 1 }} />
-        {canEdit && <button className="btn btn-outline btn-sm" onClick={copyLast}>Copy last month's targets</button>}
+
+        <div className="tg-tiles">
+          <div className="tg-tile" style={{ background: '#DBEAFE', color: '#1E3A8A' }}>
+            <span className="ic">🎯</span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="l">Achieved {isCur ? 'this month' : monthLabel}</div>
+              <div className="n">{totA} <span style={{ fontSize: 14, fontWeight: 500 }}>of {totT} target</span></div>
+              <div className="tg-prog"><i style={{ width: Math.min(100, ach || 0) + '%' }} /></div>
+              <div className="s">{totT ? `${ach}% achieved` : 'No targets set yet'}</div>
+            </div>
+          </div>
+          <div className="tg-tile" style={{ background: '#D1FAE5', color: '#065F46' }}>
+            <span className="ic">📈</span>
+            <div><div className="l">Achievement</div><div className="n">{ach == null ? '—' : ach + '%'}</div>
+              <div className="s">Expected by today: {expected}%</div></div>
+          </div>
+          <div className="tg-tile" style={{ background: '#EDE9FE', color: '#4C1D95' }}>
+            <span className="ic">📅</span>
+            <div><div className="l">Days left</div><div className="n">{daysLeft}</div>
+              <div className="s">{totT && daysLeft ? `~${Math.ceil(Math.max(0, totT - totA) / daysLeft)} bookings a day to hit target` : 'Set targets to see the daily pace'}</div></div>
+          </div>
+          <div className="tg-tile" style={{ background: '#FEF3C7', color: '#78350F' }}>
+            <span className="ic">🏍️</span>
+            <div><div className="l">Still to book</div><div className="n">{Math.max(0, totT - totA)}</div>
+              <div className="s">{d.pbas.length} PBA{d.pbas.length === 1 ? '' : 's'}</div></div>
+          </div>
+        </div>
+        <div className="muted-note" style={{ margin: '4px 0 16px' }}>Achieved = bookings made in the month (cancelled bookings not counted).</div>
+
+        {/* ---------------- by PBA ---------------- */}
+        <div className="tg-card">
+          <div className="tg-ch"><div className="tg-h">By PBA</div>
+            <div className="tg-hs">{canEdit ? 'Click “Set targets” to enter numbers per model · click a row to see models' : 'Click a row to see the models'}</div></div>
+          {d.pbas.length > 8 && (
+            <div style={{ padding: '10px 18px', borderBottom: '1px solid #e6ebf4' }}>
+              <input className="input" placeholder="Search PBA…" value={q} onChange={(e) => { setQ(e.target.value); setShown(10) }} style={{ maxWidth: 280 }} />
+            </div>)}
+          {d.pbas.length === 0 && <div className="tg-empty">No PBAs to show.</div>}
+          {d.pbas.length > 0 && listPbas.length === 0 && <div className="tg-empty">No PBA matches “{q}”.</div>}
+          {listPbas.slice(0, shown).map((p) => (
+            <div key={p.user_id} className="tg-row" style={{ cursor: 'pointer' }} onClick={() => setOpen(open === p.user_id ? null : p.user_id)}>
+              <div className="tg-who"><span className="tg-av">{initials(p.name)}</span>
+                <div style={{ minWidth: 0 }}><div className="tg-nm">{p.name}</div><div className="tg-br">{p.branch_name || p.branch || ''}</div></div></div>
+              <div className="tg-bw"><div className="tg-track"><i style={{ width: Math.min(100, p.pct || 0) + '%', background: pctColor(p.pct) }} /></div>
+                <div className="tg-cap">{p.achieved} booked of {p.target}</div></div>
+              <div className="tg-num"><small>Target</small><b>{p.target}</b></div>
+              <div className="tg-num"><small>Achieved</small><b style={{ color: pctColor(p.pct) }}>{p.pct == null ? '—' : p.pct + '%'}</b></div>
+              <div className="tg-num"><small>Booked</small><b>{p.achieved}</b></div>
+              <div>{canEdit && <button type="button" className="tg-btn" onClick={(e) => { e.stopPropagation(); openDlg(p) }}>Set targets</button>}</div>
+              {open === p.user_id && (
+                <div className="tg-chips">{d.models.map((m) => { const c = p.cells[m.id] || { target: 0, achieved: 0 }
+                  return <span key={m.id} className="tg-chip">{m.name}: <b>{c.achieved}</b> / {c.target}</span> })}</div>)}
+            </div>))}
+          {listPbas.length > shown && (
+            <div style={{ padding: 12, textAlign: 'center' }}>
+              <button type="button" className="tg-btn" onClick={() => setShown(shown + 10)}>Show more ({listPbas.length - shown} more)</button>
+            </div>)}
+        </div>
+
+        {/* ---------------- by model ---------------- */}
+        <div className="tg-card">
+          <div className="tg-ch"><div className="tg-h">By model</div><div className="tg-hs">Target is the total of every PBA's target for that model</div></div>
+          {byModel.filter((m) => m.t || m.a).length === 0 ? <div className="tg-empty">No targets or bookings for any model yet.</div> : (
+            <div className="tg-mgrid">
+              {byModel.filter((m) => m.t || m.a).map((m) => (
+                <div key={m.id} className="tg-m">
+                  <div className="t"><b>{m.name}</b><span style={{ color: pctColor(m.pct) }}>{m.pct == null ? '—' : m.pct + '%'}</span></div>
+                  <div className="tg-track" style={{ marginTop: 8 }}><i style={{ width: Math.min(100, m.pct || 0) + '%', background: pctColor(m.pct) }} /></div>
+                  <div className="tg-cap">{m.a} booked of {m.t}</div>
+                  {(() => {
+                    const act = m.per.filter((c) => c.t || c.a).sort((x, y) => y.a - x.a || y.t - x.t)
+                    return (<>
+                      <div className="by">{act.slice(0, 3).map((c) => (<Fragment key={c.id}><span title={c.name}>{c.name}</span><b>{c.a} / {c.t}</b></Fragment>))}</div>
+                      {act.length > 3 && <button type="button" className="tg-btn" style={{ marginTop: 10, padding: '5px 10px', fontSize: 12 }} onClick={() => { setMq(''); setMdlg({ m, act }) }}>View all {act.length} PBAs</button>}
+                    </>)
+                  })()}
+                </div>))}
+            </div>)}
+        </div>
+
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 14, marginBottom: 14 }}>
-        <div className="tg-hero">
-          <div style={{ opacity: .85, fontWeight: 600, fontSize: 13 }}>Achieved this month</div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 6 }}><span style={{ fontSize: 44, fontWeight: 800, lineHeight: 1 }}>{totA}</span><span style={{ opacity: .85 }}>of {totT} target</span></div>
-          <div style={{ background: 'rgba(255,255,255,.25)', height: 9, borderRadius: 5, marginTop: 12 }}><div style={{ width: `${Math.min(100, pct || 0)}%`, height: '100%', background: '#fff', borderRadius: 5 }} /></div>
-          <div style={{ opacity: .9, marginTop: 8, fontSize: 13 }}>{pct === null ? 'No targets set yet' : `${pct}% achieved`}</div>
-        </div>
-        <div className="tg-kpi"><div className="l">Achievement</div><div className="v" style={{ color: tone(pct, expected) }}>{pct === null ? '—' : `${pct}%`}</div>
-          <div className="muted-note">{past ? 'Month closed' : `Expected by today: ${expected}%`}</div></div>
-        <div className="tg-kpi"><div className="l">{past ? 'Month' : 'Days left'}</div><div className="v">{past ? 'Closed' : left}</div>
-          <div className="muted-note">{perDay ? `Needs ${perDay} bookings a day` : current ? (totT && totA >= totT ? 'Target reached 🎉' : 'Set targets to see the daily pace') : ' '}</div></div>
-        <div className="tg-kpi"><div className="l">Still to book</div><div className="v">{Math.max(0, totT - totA)}</div><div className="muted-note">{rows.length} PBA{rows.length === 1 ? '' : 's'}{branch ? ' in this branch' : ''}</div></div>
-      </div>
-      <div className="muted-note" style={{ marginBottom: 14 }}>Achieved = bookings made in the month (cancelled bookings not counted). {d.can_edit && past && "Past months can't be changed."}</div>
+      {mdlg && (
+        <div className="tg-ov" onMouseDown={(e) => { if (e.target === e.currentTarget) setMdlg(null) }}>
+          <div className="tg-dlg">
+            <div className="tg-dh"><b>{mdlg.m.name} — by PBA</b><div className="tg-hs">{monthLabel} · booked / target, highest first</div></div>
+            <div style={{ padding: '12px 20px 0' }}>
+              <input className="input" placeholder="Search PBA…" value={mq} onChange={(e) => setMq(e.target.value)} style={{ width: '100%' }} />
+            </div>
+            <div style={{ padding: '10px 20px', overflowY: 'auto' }}>
+              {mdlg.act.filter((c) => !mq.trim() || c.name.toLowerCase().includes(mq.trim().toLowerCase())).map((c) => (
+                <div key={c.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '8px 0', borderBottom: '1px solid #eef1f7', fontSize: 13.5 }}>
+                  <span>{c.name}</span><b>{c.a} / {c.t}</b></div>))}
+            </div>
+            <div className="tg-df"><span className="tg-hs">{mdlg.act.length} PBAs · total {mdlg.m.a} / {mdlg.m.t}</span>
+              <button type="button" className="tg-btn" onClick={() => setMdlg(null)}>Close</button></div>
+          </div>
+        </div>)}
 
-      <div className="card" style={{ marginBottom: 14, overflow: 'hidden' }}>
-        <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between' }}><h3>By PBA</h3>{canEdit && <span className="muted-note">Click “Set targets” to enter numbers per model</span>}</div>
-        {rows.length === 0 && <div className="card-pad muted-note">No PBAs to show.</div>}
-        {rows.map((p) => {
-          const t = pTarget(p), pp = t ? Math.round(p.achieved * 100 / t) : null, isOpen = open === p.user_id
-          const changed = d.models.some((m) => key(p.user_id, m.id) in edit)
-          return (
-            <div key={p.user_id}>
-              <div className="tg-row">
-                <div><b>{p.name}</b>{changed && <span style={{ color: '#b45309', fontWeight: 700, fontSize: 12 }}> ● edited</span>}<div className="muted-note">{bName(p.branch_id)}</div></div>
-                <div className="tg-barcol"><div className="tg-bar"><i style={{ width: `${Math.min(100, pp || 0)}%`, background: tone(pp, expected) }} /></div>
-                  <div className="muted-note" style={{ marginTop: 4 }}>{p.achieved} booked of {t}</div></div>
-                <div style={{ textAlign: 'right' }}><div className="muted-note">Target</div><b>{t}</b></div>
-                <div style={{ textAlign: 'right' }}><div className="muted-note">Achieved</div><b style={{ color: tone(pp, expected) }}>{pp === null ? '—' : `${pp}%`}</b></div>
-                <div style={{ textAlign: 'right' }}>{(canEdit || t > 0) && <button className="btn btn-outline btn-sm" onClick={() => setOpen(isOpen ? null : p.user_id)}>{isOpen ? 'Close' : canEdit ? 'Set targets' : 'By model'}</button>}</div>
+      {dlg && (
+        <div className="tg-ov" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setDlg(null) }}>
+          <div className="tg-dlg">
+            <div className="tg-dh"><b>Set targets — {dlg.pba.name}</b><div className="tg-hs">{monthLabel} · bikes to book per model</div></div>
+            <div className="tg-db">
+              {d.models.map((m) => (
+                <Fragment key={m.id}>
+                  <label htmlFor={'tg' + m.id}>{m.name}<small>booked so far: {dlg.pba.cells[m.id]?.achieved || 0}</small></label>
+                  <input id={'tg' + m.id} type="number" min="0" value={dlg.vals[m.id]} onChange={(e) => setDlg({ ...dlg, vals: { ...dlg.vals, [m.id]: e.target.value } })} />
+                </Fragment>))}
+            </div>
+            <div className="tg-df">
+              <span style={{ fontSize: 12.5, color: msg ? '#b91c1c' : '#64748b' }}>{msg || `Total: ${Object.values(dlg.vals).reduce((a, v) => a + (parseInt(v || '0', 10) || 0), 0)}`}</span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" className="tg-btn" disabled={busy} onClick={() => setDlg(null)}>Cancel</button>
+                <button type="button" className="tg-btn pri" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save targets'}</button>
               </div>
-              {isOpen && (canEdit
-                ? <div className="tg-cells">{d.models.map((m) => (
-                    <label key={m.id} className="tg-cell"><div className="n" title={m.name}>{m.name}</div>
-                      <input type="number" min="0" inputMode="numeric" value={val(p, m.id)} onFocus={(e) => e.target.select()} onChange={(e) => setEdit({ ...edit, [key(p.user_id, m.id)]: e.target.value })} />
-                      <div className="muted-note">booked {p.cells[m.id]?.achieved || 0}</div></label>))}</div>
-                : <div className="tg-cells" style={{ display: 'block' }}>{d.models.filter((m) => (p.cells[m.id]?.target || 0) > 0 || (p.cells[m.id]?.achieved || 0) > 0)
-                    .map((m) => <span key={m.id} className="tg-chip">{m.name}: {p.cells[m.id].achieved} / {p.cells[m.id].target}</span>)}</div>)}
-            </div>)
-        })}
-      </div>
-
-      <div className="card" style={{ overflow: 'hidden' }}>
-        <div className="card-header"><h3>By model</h3></div>
-        <div className="card-pad" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(260px,1fr))', gap: '12px 28px' }}>
-          {byModel.filter((m) => m.t > 0 || m.a > 0).length === 0 && <div className="muted-note">No targets or bookings for any model yet.</div>}
-          {byModel.filter((m) => m.t > 0 || m.a > 0).map((m) => { const pm = m.t ? Math.round(m.a * 100 / m.t) : null; return (
-            <div key={m.id}><div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5 }}><b>{m.name}</b><span className="muted-note"><b style={{ color: '#1c2740' }}>{m.a}</b> / {m.t}{pm !== null && ` · ${pm}%`}</span></div>
-              <div className="tg-bar" style={{ marginTop: 5 }}><i style={{ width: `${Math.min(100, pm || 0)}%`, background: tone(pm, expected) }} /></div></div>) })}
-        </div>
-      </div>
-
-      {(dirty > 0 || msg) && (
-        <div className="tg-save">
-          {dirty > 0 && <><b>{dirty} change{dirty === 1 ? '' : 's'} not saved</b>
-            <button className="btn btn-primary btn-sm" disabled={busy} onClick={save}>Save targets</button>
-            <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => { setEdit({}); setMsg(null) }}>Discard</button></>}
-          {msg && <span style={{ fontWeight: 600, color: msg.ok ? '#0f6b3a' : '#7a2318' }}>{msg.ok ? '✓ ' : '✕ '}{msg.text}</span>}
+            </div>
+          </div>
         </div>)}
     </Layout>
   )

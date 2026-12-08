@@ -1,4 +1,5 @@
 // RTO documents checklist: PDF only, max 100 KB each. PBA / CRE / RTO / Admin can upload; Owner / GM view.
+import { confirmDialog } from '../../components/Dialog'
 import { useEffect, useRef, useState } from 'react'
 import api from '../../lib/api'
 import { useAuth } from '../../lib/auth'
@@ -33,7 +34,7 @@ export default function RtoDocsCard({ leadId, embedded = false, onChanged, refre
     } catch (e) { setMsg(e.response?.data?.detail || 'Upload failed.') } finally { setBusy('') }
   }
   async function askCustomer() {
-    if (!window.confirm('Send the RTO document request to the customer on WhatsApp?')) return
+    if (!(await confirmDialog({ title: 'Send on WhatsApp?', message: 'Send the RTO document request to the customer on WhatsApp?', confirmText: 'Send', tone: 'info' }))) return
     setMsg(null)
     try {
       const r = await api.post(`/leads/${leadId}/whatsapp/rto-docs`)
@@ -71,14 +72,17 @@ export default function RtoDocsCard({ leadId, embedded = false, onChanged, refre
         </div>
         <div className="hint" style={{ marginBottom: 10 }}>All documents must be PDF, maximum {d.max_kb} KB each, clear, valid and readable. Registration type (Regular / Choice / BH passing) is chosen with the invoice details.</div>
         {msg && <div className="hint" style={{ marginBottom: 10, background: 'var(--red-light)', color: '#7a2318' }}>{msg}</div>}
-        <table className="data-table"><thead><tr><th>Document</th><th>Status</th><th>File</th><th>Uploaded</th><th></th></tr></thead>
+        <table className="data-table" style={{ tableLayout: 'fixed' }}>
+          <colgroup><col style={{ width: '27%' }} /><col style={{ width: '15%' }} /><col style={{ width: '24%' }} /><col style={{ width: '22%' }} /><col style={{ width: '12%' }} /></colgroup>
+          <thead><tr><th>Document</th><th>Status</th><th>File</th><th>Uploaded</th><th></th></tr></thead>
           <tbody>{d.checklist.map((c) => (
             <tr key={c.doc_type}>
               <td className="cell-primary">{c.label}</td>
-              <td>{c.uploaded ? <span className="badge badge-green">✓ Uploaded{c.via_kyc ? ' (from Customer documents)' : ''}</span> : <span className="badge badge-gray">○ Pending</span>}</td>
-              <td>{c.uploaded ? <button type="button" className="btn btn-outline btn-sm" onClick={() => open(c.doc_id)}>{c.file_name} · {Math.ceil(c.size_bytes / 1024)} KB</button> : '—'}</td>
-              <td className="cell-muted">{c.uploaded ? `${fmtDateTime(c.uploaded_at)}${c.uploaded_by ? ' · ' + c.uploaded_by : ''}` : '—'}</td>
-              <td>{canEdit && <>
+              <td style={{ whiteSpace: 'nowrap' }}>{c.uploaded ? <span className="badge badge-green" title={c.via_kyc ? 'Taken from the Customer documents' : undefined}>✓ Uploaded</span> : <span className="badge badge-gray">○ Pending</span>}</td>
+              <td>{c.uploaded ? <button type="button" className="btn btn-outline btn-sm" title={c.file_name} onClick={() => open(c.doc_id)}
+                style={{ maxWidth: '100%', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.file_name} · {Math.ceil(c.size_bytes / 1024)} KB</button> : '—'}</td>
+              <td className="cell-muted">{c.uploaded ? (<>{fmtDateTime(c.uploaded_at)}{c.uploaded_by && <div style={{ fontSize: 12 }}>{c.uploaded_by}</div>}</>) : '—'}</td>
+              <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>{canEdit && <>
                 <input ref={(el) => { refs.current[c.doc_type] = el }} type="file" accept=".pdf,application/pdf" style={{ display: 'none' }}
                   onChange={(e) => { upload(c.doc_type, e.target.files?.[0]); e.target.value = '' }} />
                 <button type="button" className="btn btn-primary btn-sm" disabled={busy === c.doc_type} onClick={() => refs.current[c.doc_type]?.click()}>

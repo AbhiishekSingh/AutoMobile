@@ -6,9 +6,11 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import require_roles
+from app.core.deps import get_current_user, require_roles
+from app.modules.owner import home as home_svc
 from app.modules.owner import kpi as kpi_svc
 from app.modules.owner import service as svc
+from app.modules.owner import status as status_svc
 from app.modules.users.models import AppUser
 
 router = APIRouter(prefix="/owner", tags=["owner"])
@@ -83,7 +85,45 @@ def export(period: str = "month", on: date | None = None, branch_id: int | None 
                              headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+@router.get("/kpi/status", dependencies=[OWNER])
+def kpi_status(group: str | None = None, branch_id: int | None = None, db: Session = Depends(get_db)):
+    """Complete customer status tracking - live, not limited to a period."""
+    try:
+        return status_svc.tracking(db, branch_id, group)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.get("/kpi/customers", dependencies=[OWNER])
+def kpi_customers(step: str, dropped: bool = False, period: str = "month", on: date | None = None, branch_id: int | None = None,
+                  db: Session = Depends(get_db)):
+    """The customers behind a funnel number (click a tile or a branch figure)."""
+    p, a, b = _args(period, on, branch_id)
+    try:
+        return kpi_svc.customers(db, p, a, b, step, dropped)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @router.get("/kpi", dependencies=[OWNER])
 def kpi(period: str = "month", on: date | None = None, branch_id: int | None = None, db: Session = Depends(get_db)):
     p, a, b = _args(period, on, branch_id)
     return kpi_svc.kpi(db, p, a, b)
+
+
+@router.get("/home", dependencies=[OWNER])
+def home(period: str = "month", on: date | None = None, branch_id: int | None = None,
+         user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The home dashboard: tracker, charts, approvals and a summary card for every sidebar page of the role."""
+    p, a, b = _args(period, on, branch_id)
+    return home_svc.home(db, user, p, a, b)
+
+
+@router.get("/home/customers", dependencies=[OWNER])
+def home_customers(metric: str, period: str = "month", on: date | None = None, branch_id: int | None = None, db: Session = Depends(get_db)):
+    """The customers behind a tracker tile (Open bookings / Booked / Invoiced / Delivered)."""
+    p, a, b = _args(period, on, branch_id)
+    try:
+        return home_svc.customers(db, metric, p, a, b)
+    except ValueError as e:
+        raise HTTPException(400, str(e))

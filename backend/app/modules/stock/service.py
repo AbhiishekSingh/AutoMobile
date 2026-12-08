@@ -60,6 +60,10 @@ def record(db: Session, user, d: dict) -> StockMovement:
     item = db.get(StockItem, d.get("item_id"))
     if not item or not item.is_active:
         raise HTTPException(400, "Pick a stock item")
+    if item.kind == "VEHICLE":
+        raise HTTPException(400, "Vehicles are managed under Stock > Vehicles (per bike)")
+    if user.role == Role.GM:
+        raise HTTPException(403, "Accessories stock (helmets, jackets, gloves, parking covers) is maintained by the Owner - the GM can view it")
     is_owner = user.role in (Role.OWNER, Role.ADMIN)
     own = set(user.branch_ids or ([user.branch_id] if user.branch_id else []))
     frm, to = d.get("from_branch_id"), d.get("to_branch_id")
@@ -113,8 +117,17 @@ def record(db: Session, user, d: dict) -> StockMovement:
     return m
 
 
-def item_dict(i): return {"id": i.id, "kind": i.kind, "name": i.name, "variant": i.variant, "color": i.color,
-                          "label": " · ".join(x for x in (i.name, i.variant, i.color) if x)}
+SIZE_ORDER = {"XS": 0, "S": 1, "M": 2, "L": 3, "XL": 4, "XXL": 5, "2XL": 5, "3XL": 6}
+
+
+def size_key(v):
+    return (SIZE_ORDER.get((v or "").upper(), 50), v or "")
+
+
+def item_dict(i):
+    return {"id": i.id, "kind": i.kind, "name": i.name, "variant": i.variant, "color": i.color,
+            "sub_type": i.sub_type or "", "price": i.price, "details": i.details or "",
+            "label": " · ".join(x for x in (i.sub_type, i.name, i.variant, i.color) if x)}
 
 
 def summary(db: Session, branch_ids=None):

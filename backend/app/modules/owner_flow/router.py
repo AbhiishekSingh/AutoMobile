@@ -86,6 +86,29 @@ def final_decision(lead_id: int, body: FinalDecision, user: AppUser = Depends(ge
     return svc.detail(db, lead)
 
 
+class RevokeIn(BaseModel):
+    reason: Optional[str] = None
+    override: bool = False
+    undo: bool = False
+
+
+@router.post("/leads/{lead_id}/owner-flow/{stage}/revoke", dependencies=[Depends(require_roles("OWNER", "ADMIN"))])
+def revoke(lead_id: int, stage: str, body: RevokeIn, user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Owner / Admin: take a decision back. stage = initial | final | special. 409 = work already done, send override=true to go ahead."""
+    if stage not in ("initial", "final", "special"):
+        raise HTTPException(404, "Unknown stage")
+    if body.undo and user.role.value != "OWNER":
+        raise HTTPException(403, "Only the Owner can undo")
+    lead = db.get(Lead, lead_id)
+    if not lead:
+        raise HTTPException(404, "Lead not found")
+    row, was = svc.revoke(db, lead, stage, user, body.reason, body.override, body.undo)
+    record_changes(db, entity_type="owner_special" if stage == "special" else "owner_" + stage, entity_id=row.id,
+                   before={"status": was}, after=row, fields=("status",), changed_by_user_id=user.user_id)
+    db.commit()
+    return {"ok": True}
+
+
 @router.post("/leads/{lead_id}/owner-flow/{stage}/resubmit", dependencies=[Depends(require_roles("PBA"))])
 def resubmit(lead_id: int, stage: str, user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
     if stage not in ("initial", "final"):
@@ -113,7 +136,7 @@ def get_journey(lead_id: int, user: AppUser = Depends(get_current_user), db: Ses
 @router.get("/owner-flow/approvals", dependencies=[Depends(require_roles("OWNER", "GM", "ADMIN"))])
 def approvals(stage: str = "ALL", status: str = "PENDING", page: int = 1, page_size: int = 20,
               db: Session = Depends(get_db)):
-    if stage not in ("ALL", "INITIAL", "FINAL"):
+    if stage not in ("ALL", "INITIAL", "FINAL", "SPECIAL"):
         raise HTTPException(400, "Unknown stage")
     return svc.approval_cards(db, stage, status.upper(), max(page, 1), min(max(page_size, 1), 50))
 

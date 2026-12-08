@@ -22,6 +22,9 @@ class ItemIn(BaseModel):
     name: str
     variant: str = ""
     color: str = ""
+    sub_type: str = ""
+    price: int | None = None
+    details: str = ""
 
 
 class MoveIn(BaseModel):
@@ -55,7 +58,7 @@ def stock_summary(branch_id: int | None = None, user: AppUser = Depends(get_curr
         out["vehicle_flow"] = {"booked": g("BOOKED", "INSURANCE_DONE", "RTO_DONE"), "invoiced": g("INVOICED"),
                                "delivered": g("DELIVERED")}
         out["can_manage"] = user.role.value in MANAGE
-        out["can_record"] = user.role.value in MANAGE or user.role == Role.GM
+        out["can_record"] = user.role.value in MANAGE      # the GM only views accessories
         return out
     mine = _my_branches(user)
     if user.role.value not in ("PBA", "CRE"):
@@ -90,8 +93,40 @@ def add_item(body: ItemIn, user: AppUser = Depends(require_roles(*MANAGE)), db: 
         ex.is_active = True; i = ex
     else:
         i = StockItem(kind=body.kind, name=name, variant=variant, color=color); db.add(i)
+    i.sub_type = body.sub_type.strip(); i.price = body.price; i.details = body.details.strip() or None
     db.commit()
     return svc.item_dict(i)
+
+
+@router.put("/stock/items/{item_id}")
+def edit_item(item_id: int, body: ItemIn, user: AppUser = Depends(require_roles(*MANAGE)), db: Session = Depends(get_db)):
+    i = db.get(StockItem, item_id)
+    if not i or not i.is_active:
+        raise HTTPException(404, "Item not found")
+    name, variant, color = body.name.strip(), body.variant.strip(), body.color.strip()
+    if not name:
+        raise HTTPException(400, "Enter the name")
+    dup = db.query(StockItem).filter(StockItem.kind == i.kind, StockItem.name == name, StockItem.variant == variant,
+                                     StockItem.color == color, StockItem.id != i.id).first()
+    if dup:
+        raise HTTPException(400, "Another item already has this name, size and colour")
+    i.name, i.variant, i.color = name, variant, color
+    i.sub_type = body.sub_type.strip(); i.price = body.price; i.details = body.details.strip() or None
+    db.commit()
+    return svc.item_dict(i)
+
+
+@router.delete("/stock/items/{item_id}")
+def remove_item(item_id: int, user: AppUser = Depends(require_roles(*MANAGE)), db: Session = Depends(get_db)):
+    i = db.get(StockItem, item_id)
+    if not i or not i.is_active:
+        raise HTTPException(404, "Item not found")
+    bal, _, _ = svc.balances(db, i.id)
+    if sum(bal[i.id].values()) != 0:
+        raise HTTPException(400, "This item still has stock. Move it out or set it to 0 first")
+    i.is_active = False
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("/stock/movements")

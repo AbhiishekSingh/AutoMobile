@@ -1,6 +1,8 @@
+import { confirmDialog } from '../../components/Dialog'
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import Layout from '../../components/Layout'
+import { flat } from '../../components/KV'
 import { Empty, Loading, fmtDate, fmtTime, fmtDateTime, errText } from '../../components/ui'
 import QuotationForm from '../quotations/QuotationForm'
 import DocumentsHub from '../documents/DocumentsHub'
@@ -91,13 +93,13 @@ function followupError(value) {
   return ''
 }
 
-// Editable field cell: shows read value, or an input/select when `editing`.
-function EField({ icon, label, editing, display, value, onChange, type = 'text', options, valueClass = '', min, max }) {
+// Editable field as a key-value pair of table cells: shows the read value, or an input/select when `editing`.
+// (icon prop is kept so callers do not change, but the clean table layout has no icons)
+function EField({ label, editing, display, value, onChange, type = 'text', options, valueClass = '', min, max }) {
   return (
-    <div className="fg">
-      <span className="fg-ico">{icon}</span>
-      <div className="fg-body" style={{ flex: 1 }}>
-        <div className="fg-label">{label}</div>
+    <>
+      <td className="k">{label}</td>
+      <td className={'v ' + valueClass}>
         {editing ? (
           options ? (
             <select className="input" value={value ?? ''} onChange={onChange}>
@@ -107,10 +109,24 @@ function EField({ icon, label, editing, display, value, onChange, type = 'text',
           ) : (
             <input className="input" type={type} value={value ?? ''} onChange={onChange} min={min} max={max} />
           )
-        ) : (
-          <div className={'fg-value ' + valueClass}>{display ?? '—'}</div>
-        )}
-      </div>
+        ) : (display ?? '—')}
+      </td>
+    </>
+  )
+}
+
+// Lays the EField pairs out as a 4-column key-value table: key | value | key | value.
+function FieldTable({ children }) {
+  const kids = flat(children).filter(Boolean), rows = []
+  for (let i = 0; i < kids.length; i += 2) rows.push([kids[i], kids[i + 1]])
+  return (
+    <div className="kv-wrap">
+      <table className="kv" style={{ marginBottom: 0 }}>
+        <colgroup><col style={{ width: '20%' }} /><col style={{ width: '30%' }} /><col style={{ width: '20%' }} /><col style={{ width: '30%' }} /></colgroup>
+        <tbody>{rows.map((r, i) => (
+          <tr key={i}>{r[0]}{r[1] || (<><td className="k" /><td className="v" /></>)}</tr>))}
+        </tbody>
+      </table>
     </div>
   )
 }
@@ -320,7 +336,7 @@ export default function CustomerDetailPage() {
   }
 
   async function rideAction(ride, action, extra = {}) {
-    if (action === 'cancel' && !window.confirm('Cancel this test ride?')) return
+    if (action === 'cancel' && !(await confirmDialog({ title: 'Cancel this test ride?', message: 'The test ride will be marked as cancelled.', confirmText: 'Yes, cancel it', cancelText: 'Keep it', tone: 'danger' }))) return
     setTrMsg(''); setTrBusy(ride.id)
     try {
       await api.patch(`/test-rides/${ride.id}`, { action, ...extra })
@@ -392,7 +408,7 @@ export default function CustomerDetailPage() {
         <SecHead title="Enquiry Information" section="enquiry" editing={editing}
                  onEdit={startEdit} onSave={saveSection} onCancel={() => setEditing(null)} />
         <Note box={box} area="enquiry" />
-        <div className="field-grid">
+        <FieldTable>
           <EField icon={<Ico src="enquiry/01-enquiry-number.png" w={16} h={16} alt="document" />} label="Enquiry Number" editing={false} display={lead.enquiry_no} />
           <EField icon={<Ico src="enquiry/02-enquiry-date-&-time.png" w={18} h={18} alt="calendar" />} label="Enquiry Date & Time" editing={ed('enquiry')} type="datetime-local"
                   display={`${fmtDate(lead.enquiry_date)} · ${fmtTime(lead.enquiry_date)}`}
@@ -406,15 +422,13 @@ export default function CustomerDetailPage() {
                   display={lead.followup_enquiry_mode} value={form.mode_id} onChange={setFld('mode_id')} />
           <EField icon={<Ico src="enquiry/08-enquiry-branch-name.png" w={18} h={19} alt="building" />} label="Enquiry Branch Name" editing={false} display={lead.branch_name} />
           <EField icon={<Ico src="enquiry/09-salesperson-name.png" w={16} h={16} alt="user" />} label="Salesperson Name" editing={false} display={lead.salesperson_name} />
-          <>
           <EField icon={<Ico src="enquiry/04-salesperson-email.png" w={18} h={18} alt="email" />} label="Salesperson Email" editing={ed('enquiry')} valueClass="link"
                   display={lead.salesperson_email} value={form.salesperson_email} onChange={setFld('salesperson_email')} />
           <EField icon={<Ico src="enquiry/05-enquiry-dealer-code.png" w={18} h={18} alt="document" />} label="Enquiry Dealer Code" editing={ed('enquiry')}
                   display={lead.dealer_code} value={form.dealer_code} onChange={setFld('dealer_code')} />
           <EField icon={<Ico src="enquiry/06-enquiry-branch-code.png" w={22} h={19} alt="document" />} label="Enquiry Branch Code" editing={ed('enquiry')}
                   display={lead.branch_code} value={form.branch_code} onChange={setFld('branch_code')} />
-          </>
-        </div>
+        </FieldTable>
       </div>
 
       {/* CUSTOMER & VEHICLE INFORMATION */}
@@ -422,7 +436,7 @@ export default function CustomerDetailPage() {
         <SecHead title="Customer & Vehicle Information" section="vehicle" editing={editing}
                  onEdit={startEdit} onSave={saveSection} onCancel={() => setEditing(null)} />
         <Note box={box} area="vehicle" />
-        <div className="field-grid">
+        <FieldTable>
           <EField icon={<Ico src="customer/customer-name.png" w={18} h={18} alt="person" />} label="Customer Name" editing={ed('vehicle')}
                   display={lead.customer_name} value={form.full_name} onChange={setFld('full_name')} />
           <EField icon={<Ico src="customer/mobile.png" w={20} h={18} alt="phone" />} label="Mobile" editing={ed('vehicle')}
@@ -435,7 +449,7 @@ export default function CustomerDetailPage() {
                   display={lead.color} value={form.color} onChange={setFld('color')} />
           <EField icon={<Ico src="customer/06-sku-code.png" w={20} h={20} alt="tag" />} label="SKU Code" editing={ed('vehicle')}
                   display={lead.sku_code} value={form.sku_code} onChange={setFld('sku_code')} />
-        </div>
+        </FieldTable>
 
         <div style={{ borderTop: '1px solid #eef0f3', margin: '0 22px', padding: '16px 0 20px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
@@ -512,7 +526,7 @@ export default function CustomerDetailPage() {
         <SecHead title="Lead Status & Follow Up Information" section="status" editing={editing}
                  onEdit={startEdit} onSave={saveSection} onCancel={() => setEditing(null)} />
         <Note box={box} area="status" />
-        <div className="field-grid">
+        <FieldTable>
           <EField icon={<Ico src="leadStatus/01-enquiry-stage.png" w={20} h={20} alt="flag" />} label="Enquiry Stage" editing={ed('status') && MANUAL_STAGE(lead.enquiry_stage)}
                   options={STAGES.map((s) => ({ id: s, name: s }))}
                   display={<><Badge name={lead.enquiry_stage} />{!MANUAL_STAGE(lead.enquiry_stage) &&
@@ -538,7 +552,7 @@ export default function CustomerDetailPage() {
           <EField icon={<Ico src="leadStatus/13-test-ride-location.png" w={20} h={20} alt="location" />} label="Test Ride Location" editing={false} display={latestTr?.preferred_location} />
           <EField icon={<Ico src="leadStatus/14-ageing-days.png" w={20} h={20} alt="hourglass" />} label="Ageing Days" editing={false}
                   display={lead.ageing_days || 0} />
-        </div>
+        </FieldTable>
       </div>
 
         </Tab>

@@ -1,4 +1,5 @@
 // Owner / GM / Admin: the links used in WhatsApp messages (default + per showroom).
+import { confirmDialog } from '../../components/Dialog'
 import { useEffect, useState } from 'react'
 import Layout from '../../components/Layout'
 import { Loading } from '../../components/ui'
@@ -22,7 +23,7 @@ export default function WhatsAppSettingsPage() {
     catch (e) { setMsg({ ok: false, text: e.response?.data?.detail || 'Could not save.' }) }
   }
   async function preset() {
-    if (!window.confirm('Fill the Google review, Instagram and KTM app links for the showrooms from the dealership list? Links you already saved are kept.')) return
+    if (!(await confirmDialog({ title: 'Fill the links?', message: 'Fill the Google review, Instagram and KTM app links for the showrooms from the dealership list? Links you already saved are kept.', confirmText: 'Fill links', tone: 'info' }))) return
     setMsg(null)
     try {
       const r = (await api.post('/whatsapp/links/preset')).data

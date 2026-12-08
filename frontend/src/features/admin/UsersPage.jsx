@@ -1,3 +1,4 @@
+import { askDialog } from '../../components/Dialog'
 import { useEffect, useState } from 'react'
 import Layout from '../../components/Layout'
 import api from '../../lib/api'
@@ -88,14 +89,14 @@ export function UsersPanel() {
   }
 
   async function setPin(u) {
-    const pin = prompt(`New 4–6 digit PIN for ${u.full_name}:`)
+    const pin = await askDialog({ title: 'Set PIN', message: `New 4–6 digit PIN for ${u.full_name}.`, label: 'PIN', inputMode: 'numeric', placeholder: '4 to 6 digits', confirmText: 'Set PIN' })
     if (!pin) return
     try { await api.post(`/users/${u.user_id}/set-pin`, { pin }); setMsg(`PIN set for ${u.full_name}.`); load() }
     catch (err) { setMsg(err.response?.data?.detail || 'Could not set the PIN.') }
   }
 
   async function resetPw(u) {
-    const pw = prompt(`New password for ${u.login_id}:`)
+    const pw = await askDialog({ title: 'Reset password', message: `New password for ${u.login_id}.`, label: 'New password', type: 'password', confirmText: 'Reset password' })
     if (!pw) return
     await api.post(`/users/${u.user_id}/reset-password`, { new_password: pw })
     setMsg(`Password reset for ${u.login_id}.`)

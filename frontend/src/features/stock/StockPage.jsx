@@ -1,11 +1,11 @@
-// Stock register for Owner / GM / Admin: totals, showroom-wise table, record movements, history, discrepancies.
+// ACCESSORIES stock (helmets, parking covers): totals, showroom-wise table, record movements, history, discrepancies.
+// Maintained by the Owner (and Admin); the GM only views it. Vehicles are per-bike in VehicleStockPanel.
 import { useEffect, useState } from 'react'
-import Layout from '../../components/Layout'
 import { Loading, fmtDateTime } from '../../components/ui'
 import api from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 
-const KIND = { VEHICLE: 'Vehicles', HELMET: 'Helmets', PARKING_COVER: 'Parking covers' }
+const KIND = { HELMET: 'Helmets', PARKING_COVER: 'Parking covers' }
 const TYPE = { RECEIVE: 'Received at warehouse', ALLOCATE: 'Allocated to showroom', TRANSFER: 'Transferred',
   RECEIPT: 'Received at showroom', ISSUE: 'Issued', COUNT: 'Physical count' }
 const err = (e, d) => e.response?.data?.detail || d
@@ -15,7 +15,7 @@ const num = (v) => (v === '' || v === null ? null : Number(v))
 // the input and drops focus after each character.
 const Field = ({ label, children }) => (<div className="field" style={{ marginBottom: 0 }}><label>{label}</label>{children}</div>)
 
-export default function StockPage() {
+export default function AccessoriesPanel() {
   const { user } = useAuth()
   const [d, setD] = useState(null)
   const [tab, setTab] = useState('register')
@@ -35,8 +35,8 @@ export default function StockPage() {
   useEffect(() => { load() }, [])
   useEffect(() => { if (tab === 'history' || tab === 'discrepancy') loadHist() }, [tab, hf.item_id, hf.branch_id, hf.move_type, hf.date_from, hf.date_to])
 
-  if (d === null) return <Layout title="Stock"><Loading /></Layout>
-  if (d === false) return <Layout title="Stock"><div className="hint">Could not load stock.</div></Layout>
+  if (d === null) return <Loading />
+  if (d === false) return <div className="hint">Could not load stock.</div>
 
   const isGm = user?.role === 'GM'
   const types = d.can_manage ? ['RECEIVE', 'ALLOCATE', 'TRANSFER', 'RECEIPT', 'ISSUE', 'COUNT'] : ['RECEIPT', 'ISSUE', 'COUNT']
@@ -44,7 +44,7 @@ export default function StockPage() {
   const needFrom = ['TRANSFER', 'ISSUE'].includes(t)
   const needTo = ['ALLOCATE', 'TRANSFER', 'RECEIPT', 'COUNT'].includes(t)
   const branchesFor = (list) => isGm ? list.filter((b) => b.id === user.branch_id) : list
-  const itemsOf = d.items
+  const itemsOf = d.items.filter((i) => i.kind !== 'VEHICLE')
 
   async function submit() {
     setBusy(true); setMsg(null)
@@ -86,7 +86,7 @@ export default function StockPage() {
   const move_rows = tab === 'discrepancy' ? hist.filter((h) => h.type === 'COUNT') : hist
 
   return (
-    <Layout title="Stock" sub="Vehicles, helmets and parking covers by showroom">
+    <div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(230px,1fr))', gap: 12, marginBottom: 16 }}>
         {Object.keys(KIND).map((k) => { const s = d.kinds[k]; return (
           <div className="card" key={k}><div className="card-pad">
@@ -95,7 +95,7 @@ export default function StockPage() {
             <div className="muted-note">Warehouse {s.warehouse} · Showrooms {s.allocated}</div>
             <div className="muted-note">Received {s.received} · Issued {s.issued}</div>
           </div></div>) })}
-        {d.vehicle_flow && (<div className="card"><div className="card-pad">
+        {false && d.vehicle_flow && (<div className="card"><div className="card-pad">
           <div className="muted-note">Vehicle pipeline (customers)</div>
           <div style={{ marginTop: 6 }}>Booked, not invoiced: <b>{d.vehicle_flow.booked}</b></div>
           <div>Invoiced, not delivered: <b>{d.vehicle_flow.invoiced}</b></div>
@@ -122,9 +122,9 @@ export default function StockPage() {
               {d.branches.map((b) => <td key={b.id} style={{ textAlign: 'right' }}>{i.by_branch[b.id] ?? 0}</td>)}
               <td style={{ textAlign: 'right', fontWeight: 700 }}>{i.total}</td></tr>))}</tbody></table>)}
         <h4 style={{ margin: '18px 0 6px' }}>Showroom-wise stock</h4>
-        <table className="data-table"><thead><tr><th>Showroom</th><th style={{ textAlign: 'right' }}>Vehicles</th><th style={{ textAlign: 'right' }}>Helmets</th><th style={{ textAlign: 'right' }}>Parking covers</th></tr></thead>
-          <tbody>{d.branches.map((b) => (<tr key={b.id}><td>{b.name}</td><td style={{ textAlign: 'right' }}>{b.VEHICLE}</td><td style={{ textAlign: 'right' }}>{b.HELMET}</td><td style={{ textAlign: 'right' }}>{b.PARKING_COVER}</td></tr>))}
-            <tr style={{ fontWeight: 700 }}><td>Total at showrooms</td><td style={{ textAlign: 'right' }}>{d.kinds.VEHICLE.allocated}</td><td style={{ textAlign: 'right' }}>{d.kinds.HELMET.allocated}</td><td style={{ textAlign: 'right' }}>{d.kinds.PARKING_COVER.allocated}</td></tr></tbody></table>
+        <table className="data-table"><thead><tr><th>Showroom</th><th style={{ textAlign: 'right' }}>Helmets</th><th style={{ textAlign: 'right' }}>Parking covers</th></tr></thead>
+          <tbody>{d.branches.map((b) => (<tr key={b.id}><td>{b.name}</td><td style={{ textAlign: 'right' }}>{b.HELMET}</td><td style={{ textAlign: 'right' }}>{b.PARKING_COVER}</td></tr>))}
+            <tr style={{ fontWeight: 700 }}><td>Total at showrooms</td><td style={{ textAlign: 'right' }}>{d.kinds.HELMET.allocated}</td><td style={{ textAlign: 'right' }}>{d.kinds.PARKING_COVER.allocated}</td></tr></tbody></table>
       </div></div>)}
 
       {tab === 'record' && d.can_record && (<div className="card"><div className="card-pad">
@@ -224,6 +224,6 @@ export default function StockPage() {
           </div>
         </div>)}
       </div></div>)}
-    </Layout>
+    </div>
   )
 }

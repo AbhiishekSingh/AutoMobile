@@ -1,3 +1,4 @@
+import { confirmDialog } from '../../components/Dialog'
 // WhatsApp section of the lead page: send buttons + the send log (status, failure reason, retry).
 import { useEffect, useState } from 'react'
 import api from '../../lib/api'
@@ -50,13 +51,13 @@ export default function WhatsAppPanel({ leadId }) {
               {pays.map((p) => <option key={p.payment_id} value={p.payment_id}>{p.receipt_no}</option>)}</select>
             <select className="input" style={{ maxWidth: 110 }} value={lang} onChange={(e) => setLang(e.target.value)}>
               <option value="en">English</option><option value="mr">Marathi</option></select>
-            <B onClick={() => window.confirm('Send this receipt to the customer on WhatsApp?') && go(`/leads/${leadId}/whatsapp/receipt`, { payment_id: Number(payId), lang }, 'Receipt sent.')}>Send receipt</B>
+            <B onClick={async () => (await confirmDialog({ title: 'Send on WhatsApp?', message: 'Send this receipt to the customer on WhatsApp?', confirmText: 'Send', tone: 'info' })) && go(`/leads/${leadId}/whatsapp/receipt`, { payment_id: Number(payId), lang }, 'Receipt sent.')}>Send receipt</B>
           </>)}
-          <B onClick={() => window.confirm('Send the insurance policy PDF to the customer on WhatsApp?') && go(`/leads/${leadId}/whatsapp/insurance`, null, 'Insurance policy sent.')}>Send insurance PDF</B>
-          {can('PBA', 'OWNER', 'GM', 'ADMIN') && <B onClick={() => window.confirm('Send the delivery receipt to the customer? The Instagram, KTM app and Google review links follow automatically.') && go(`/leads/${leadId}/whatsapp/delivery`, null, 'Delivery receipt sent. Engagement links follow.')}>Send delivery receipt</B>}
-          {can('PBA', 'OWNER', 'GM', 'ADMIN') && <B onClick={() => window.confirm('Resend the engagement links (KTM app, Instagram, Google review)?') && go(`/leads/${leadId}/whatsapp/engagement`, null, 'Engagement links sent.')}>Resend engagement links</B>}
-          <B onClick={() => window.confirm('Send the Google review link to the customer?') && go(`/leads/${leadId}/whatsapp/review`, null, 'Review link sent.')}>Send Google review link</B>
-          <B onClick={() => window.confirm('Send the welcome message to the customer?') && go(`/leads/${leadId}/whatsapp/welcome`, null, 'Welcome message sent.')}>Send welcome</B>
+          <B onClick={async () => (await confirmDialog({ title: 'Send on WhatsApp?', message: 'Send the insurance policy PDF to the customer on WhatsApp?', confirmText: 'Send', tone: 'info' })) && go(`/leads/${leadId}/whatsapp/insurance`, null, 'Insurance policy sent.')}>Send insurance PDF</B>
+          {can('PBA', 'OWNER', 'GM', 'ADMIN') && <B onClick={async () => (await confirmDialog({ title: 'Send on WhatsApp?', message: 'Send the delivery receipt to the customer? The Instagram, KTM app and Google review links follow automatically.', confirmText: 'Send', tone: 'info' })) && go(`/leads/${leadId}/whatsapp/delivery`, null, 'Delivery receipt sent. Engagement links follow.')}>Send delivery receipt</B>}
+          {can('PBA', 'OWNER', 'GM', 'ADMIN') && <B onClick={async () => (await confirmDialog({ title: 'Send on WhatsApp?', message: 'Resend the engagement links (KTM app, Instagram, Google review)?', confirmText: 'Send', tone: 'info' })) && go(`/leads/${leadId}/whatsapp/engagement`, null, 'Engagement links sent.')}>Resend engagement links</B>}
+          <B onClick={async () => (await confirmDialog({ title: 'Send on WhatsApp?', message: 'Send the Google review link to the customer?', confirmText: 'Send', tone: 'info' })) && go(`/leads/${leadId}/whatsapp/review`, null, 'Review link sent.')}>Send Google review link</B>
+          <B onClick={async () => (await confirmDialog({ title: 'Send on WhatsApp?', message: 'Send the welcome message to the customer?', confirmText: 'Send', tone: 'info' })) && go(`/leads/${leadId}/whatsapp/welcome`, null, 'Welcome message sent.')}>Send welcome</B>
         </div>
         <div className="table-wrap" style={{ marginTop: 14 }}>
           {d.messages.length === 0 ? <div className="muted-note">No WhatsApp messages sent for this customer yet.</div> : (

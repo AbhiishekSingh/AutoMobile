@@ -1,7 +1,9 @@
 """Bulk stock upload (CSV / Excel): add items, add stock, or set stock to the numbers in a file.
 
 One file, one row per item per place:
-    Type | Name | Variant | Color | Location | Quantity | Reference | Note
+    Type | Sub type | Name | Size | Color | Price | Details | Location | Quantity | Reference | Note
+    (Type: Helmet, Jacket, Gloves, Parking cover. Sub type: helmet type Studds / KTM Branding.
+     Price and Details are optional and update the item.)
 
 Modes
   items  create the items only (Quantity ignored)
@@ -22,11 +24,13 @@ from app.modules.stock.models import StockItem, StockKind
 from app.modules.users.models import Branch
 
 MAX_ROWS = 2000
-COLUMNS = ["Type", "Name", "Variant", "Color", "Location", "Quantity", "Reference", "Note"]
+COLUMNS = ["Type", "Sub type", "Name", "Size", "Color", "Price", "Details", "Location", "Quantity", "Reference", "Note"]
 ALIASES = {
     "type": "type", "kind": "type", "category": "type",
     "name": "name", "model": "name", "item": "name",
     "variant": "variant", "size": "variant",
+    "sub type": "sub_type", "subtype": "sub_type", "helmet type": "sub_type", "brand": "sub_type",
+    "price": "price", "mrp": "price", "details": "details", "specification": "details", "description": "details",
     "color": "color", "colour": "color",
     "location": "location", "showroom": "location", "branch": "location", "place": "location",
     "quantity": "qty", "qty": "qty", "stock": "qty",
@@ -36,8 +40,9 @@ ALIASES = {
 KIND_WORDS = {"vehicle": "VEHICLE", "vehicles": "VEHICLE", "bike": "VEHICLE", "bikes": "VEHICLE",
               "helmet": "HELMET", "helmets": "HELMET",
               "parking cover": "PARKING_COVER", "parking covers": "PARKING_COVER", "cover": "PARKING_COVER",
-              "covers": "PARKING_COVER", "parking_cover": "PARKING_COVER"}
-KIND_LABEL = {"VEHICLE": "Vehicle", "HELMET": "Helmet", "PARKING_COVER": "Parking cover"}
+              "covers": "PARKING_COVER", "parking_cover": "PARKING_COVER",
+              "glove": "GLOVES", "gloves": "GLOVES", "jacket": "JACKET", "jackets": "JACKET"}
+KIND_LABEL = {"VEHICLE": "Vehicle", "HELMET": "Helmet", "PARKING_COVER": "Parking cover", "GLOVES": "Gloves", "JACKET": "Jacket"}
 
 
 def _s(v):
@@ -74,7 +79,7 @@ def read_rows(filename: str, content: bytes):
                             + ". Download the template to see the format")
     out = []
     for n, r in enumerate(raw[1:], start=2):
-        d = {k: "" for k in ("type", "name", "variant", "color", "location", "qty", "reference", "note")}
+        d = {k: "" for k in ("type", "name", "variant", "color", "sub_type", "price", "details", "location", "qty", "reference", "note")}
         for i, key in enumerate(head):
             if key and i < len(r):
                 d[key] = _s(r[i])
@@ -94,6 +99,18 @@ def _qty(v):
     if f != int(f) or f < 0:
         raise ValueError("Quantity must be a whole number, 0 or more")
     return int(f)
+
+
+def _price(v):
+    if v == "":
+        return None
+    try:
+        f = float(v.replace(",", "").replace("\u20b9", "").replace("Rs.", "").strip())
+    except ValueError:
+        raise ValueError(f"Price '{v}' is not a number")
+    if f < 0:
+        raise ValueError("Price cannot be negative")
+    return int(round(f))
 
 
 def _place(db_branches, text):
@@ -124,7 +141,9 @@ def process(db: Session, user, filename: str, content: bytes, mode: str, apply: 
         try:
             kind = KIND_WORDS.get(d["type"].lower().replace("-", " "))
             if not kind:
-                raise ValueError(f"Type '{d['type']}' is not Vehicle, Helmet or Parking cover")
+                raise ValueError(f"Type '{d['type']}' is not Helmet, Jacket, Gloves or Parking cover")
+            if kind == "VEHICLE":
+                raise ValueError("Vehicles are uploaded under Stock > Vehicles > Upload Excel")
             if not d["name"]:
                 raise ValueError("Name is empty")
             res["item"] = f"{KIND_LABEL[kind]} – {res['item']}"
@@ -135,17 +154,25 @@ def process(db: Session, user, filename: str, content: bytes, mode: str, apply: 
                 raise ValueError("Quantity to add must be above zero")
             bid, pname = _place(branches, d["location"]) if mode != "items" else (None, "")
             res["place"] = pname
+            price = _price(d["price"])
             # the item
             item = db.query(StockItem).filter(StockItem.kind == kind, StockItem.name == d["name"],
                                               StockItem.variant == d["variant"], StockItem.color == d["color"]).first()
             if item is None:
-                item = StockItem(kind=kind, name=d["name"], variant=d["variant"], color=d["color"]); db.add(item); db.flush()
+                item = StockItem(kind=kind, name=d["name"], variant=d["variant"], color=d["color"], sub_type=d["sub_type"],
+                                 price=price, details=d["details"] or None); db.add(item); db.flush()
                 counts["items_new"] += 1; res["action"] = "New item"
             else:
                 if not item.is_active:
                     item.is_active = True; counts["items_new"] += 1; res["action"] = "Item brought back"
                 else:
                     counts["items_existing"] += 1; res["action"] = "Item exists"
+            if d["sub_type"] and item.sub_type and item.sub_type.lower() != d["sub_type"].lower():
+                raise ValueError(f"'{d['name']}' already exists as {item.sub_type}. Use a different name for {d['sub_type']} (e.g. include the type in the name)")
+            if item.id and (d["sub_type"] or price is not None or d["details"]):
+                if d["sub_type"]: item.sub_type = d["sub_type"]
+                if price is not None: item.price = price
+                if d["details"]: item.details = d["details"]
             if mode == "add":
                 svc.record(db, user, {"item_id": item.id, "move_type": "RECEIVE" if bid is None else "RECEIPT",
                                       "to_branch_id": bid, "qty": qty, "reference": d["reference"] or ref_default, "note": d["note"] or None})
@@ -179,38 +206,39 @@ def _book(rows, sheet="Stock"):
     ws.append(COLUMNS)
     for r in rows:
         ws.append(r)
-    for col, w in zip("ABCDEFGH", (16, 22, 18, 16, 22, 10, 18, 30)):
+    for col, w in zip("ABCDEFGHIJK", (14, 15, 22, 8, 14, 10, 50, 22, 10, 16, 22)):
         ws.column_dimensions[col].width = w
     buf = io.BytesIO(); wb.save(buf)
     return buf.getvalue()
 
 
+SAMPLE = [["Helmet", "Studds", "Full Face", "L", "Black", "", "", "Warehouse", 20, "Challan 1234", "Opening stock"],
+          ["Jacket", "", "KTM Mesh", "M", "", 6740, "CE Level 2 protectors, 600D PU-coated polyester with woven mesh", "Warehouse", 10, "", ""],
+          ["Gloves", "", "KTM Riding Gloves", "L", "Black", "", "", "Thane", 5, "", ""],
+          ["Parking cover", "", "KTM Parking Cover", "", "", "", "", "Warehouse", 40, "", ""]]
+
+
 def template_xlsx():
-    return _book([["Vehicle", "390 DUKE", "Std", "Orange", "Warehouse", 10, "Challan 1234", "Opening stock"],
-                  ["Vehicle", "390 DUKE", "Std", "Orange", "Thane", 3, "", ""],
-                  ["Helmet", "Touring helmet", "L", "Black", "Warehouse", 25, "", ""],
-                  ["Parking cover", "KTM cover", "", "", "Warehouse", 40, "", ""]])
+    return _book(SAMPLE)
 
 
 def template_csv():
     buf = io.StringIO(); w = csv.writer(buf)
-    w.writerow(COLUMNS)
-    w.writerows([["Vehicle", "390 DUKE", "Std", "Orange", "Warehouse", 10, "Challan 1234", "Opening stock"],
-                 ["Vehicle", "390 DUKE", "Std", "Orange", "Thane", 3, "", ""],
-                 ["Helmet", "Touring helmet", "L", "Black", "Warehouse", 25, "", ""],
-                 ["Parking cover", "KTM cover", "", "", "Warehouse", 40, "", ""]])
+    w.writerow(COLUMNS); w.writerows(SAMPLE)
     return buf.getvalue().encode("utf-8-sig")
 
 
 def export_xlsx(db: Session):
     """Current stock in the upload format (one row per item per place) - edit the Quantity column and upload with 'Set'."""
-    items = db.query(StockItem).filter(StockItem.is_active == True).order_by(StockItem.kind, StockItem.name, StockItem.variant).all()  # noqa: E712
+    items = (db.query(StockItem).filter(StockItem.is_active == True, StockItem.kind != "VEHICLE")  # noqa: E712
+             .order_by(StockItem.kind, StockItem.sub_type, StockItem.name).all())
+    items.sort(key=lambda i: (i.kind, i.sub_type or "", i.name, svc.size_key(i.variant), i.color))
     bal, _, _ = svc.balances(db)
     branches = db.query(Branch).filter(Branch.is_active == True).order_by(Branch.name).all()  # noqa: E712
     rows = []
     for i in items:
         b = bal[i.id]
-        rows.append([KIND_LABEL[i.kind], i.name, i.variant, i.color, "Warehouse", b.get(None, 0), "", ""])
+        rows.append([KIND_LABEL[i.kind], i.sub_type or "", i.name, i.variant, i.color, i.price, i.details or "", "Warehouse", b.get(None, 0), "", ""])
         for br in branches:
-            rows.append([KIND_LABEL[i.kind], i.name, i.variant, i.color, br.name, b.get(br.branch_id, 0), "", ""])
+            rows.append([KIND_LABEL[i.kind], i.sub_type or "", i.name, i.variant, i.color, i.price, i.details or "", br.name, b.get(br.branch_id, 0), "", ""])
     return _book(rows, "Current stock")
