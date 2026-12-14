@@ -30,6 +30,9 @@ class NotificationType(str, enum.Enum):
     DELIVERY_OVERRIDE = "DELIVERY_OVERRIDE"       # Owner allowed a delivery despite pending items
     FINAL_REVIEW_DUE = "FINAL_REVIEW_DUE"         # delivered: the CRE must call the customer and close the file
     DELIVERY_ACK = "DELIVERY_ACK"                 # customer pressed I AGREE on the delivery receipt
+    NOMINEE_CORRECTED = "NOMINEE_CORRECTED"       # nominee details changed after the policy was issued
+    STOCK_REQUESTED = "STOCK_REQUESTED"           # a PBA asked for a bike
+    STOCK_DECIDED = "STOCK_DECIDED"               # the bike was allocated / put on order / rejected
 
 
 class Notification(Base):

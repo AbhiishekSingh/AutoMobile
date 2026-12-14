@@ -36,6 +36,8 @@ from app.modules.sync_log.router import router as sync_log_router
 from app.modules.gm.router import router as gm_router
 from app.modules.cre_reports.worklist import router as cre_worklist_router
 from app.modules.payments.public_router import router as payments_public_router
+from app.modules.pricing.router import router as pricing_router
+from app.modules.stock_requests.router import router as stock_requests_router
 from app.modules.leads.service import sync_dropdown_lists
 
 app = FastAPI(title="S.K. Automobiles CRM — API")
@@ -79,6 +81,8 @@ app.include_router(sync_log_router)
 app.include_router(gm_router)
 app.include_router(cre_worklist_router)
 app.include_router(payments_public_router)
+app.include_router(pricing_router)
+app.include_router(stock_requests_router)
 
 
 @app.on_event("startup")

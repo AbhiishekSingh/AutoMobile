@@ -54,6 +54,8 @@ def update_me(body: ProfileUpdate, user: AppUser = Depends(get_current_user), db
     """Everyone can fix their own name, mobile and e-mail. Role, branch and login ID stay with Admin."""
     if user.via_branch:
         raise HTTPException(403, "Sign in with your own login to change your details")
+    if user.role.value == "PBA":
+        raise HTTPException(403, "A PBA's details can only be changed by an Admin")
     data = body.model_dump(exclude_unset=True)
     if "full_name" in data:
         name = (data["full_name"] or "").strip()

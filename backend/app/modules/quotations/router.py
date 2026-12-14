@@ -57,6 +57,13 @@ def create_quotation(lead_id: int, body: QuotationCreate,
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+    # the on-road price comes from the Price master when one is set for this model (the PBA cannot type a different one)
+    if body.model_id:
+        from app.modules.pricing.router import current_price
+        mp = current_price(db, body.model_id, body.color or "")
+        if mp:
+            body.on_road_price = mp.on_road
+
     quotation = Quotation(
         quotation_no=next_quotation_no(db), lead_id=lead.lead_id,
         # the LEAD's branch, not the creator's: a CRE covers two branches, and

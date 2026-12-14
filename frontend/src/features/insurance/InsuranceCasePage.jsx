@@ -54,6 +54,7 @@ export default function InsuranceCasePage() {
   const [cx, setCx] = useState(null)          // the cancel-policy form while it is open
   const [react, setReact] = useState(null)    // the reason box while 'make active again' is open
   const [open, setOpen] = useState({})
+  const [fix, setFix] = useState(null)       // the nominee-correction form while it is open (after the policy was issued)
   const toggle = (id) => setOpen((o) => ({ ...o, [id]: !o[id] }))
   const opened = useRef(false)
   useEffect(() => {          // first time the case loads: open only the first unfinished step
@@ -85,6 +86,9 @@ export default function InsuranceCasePage() {
     refund_expected_date: cx.refund_expected_date || null }).then(() => setCx(null)), 'Policy cancelled. The refund details are saved.', 'pol')
   const addNew = () => run(() => api.post(`/insurance/cases/${leadId}/new-policy`), 'The cancelled policy is saved in the history. Enter the new policy below.', 'pol')
   const reactivate = () => run(() => api.post(`/insurance/cases/${leadId}/reactivate-policy`, { remark: react }).then(() => setReact(null)), 'Policy is active again.', 'pol')
+  const correctNominee = () => run(() => api.post(`/insurance/cases/${leadId}/nominee-correction`, { nominee_name: fix.nominee_name, nominee_age: Number(fix.nominee_age) || 0,
+    nominee_relation: fix.nominee_relation, nominee_relation_other: fix.nominee_relation === 'Other' ? fix.nominee_relation_other : null, reason: fix.reason }).then(() => setFix(null)),
+    'Nominee corrected and logged. The PBA and the Insurance team have been told.', 'nom')
   const sendWa = () => run(() => api.post(`/leads/${leadId}/whatsapp/insurance`), 'WhatsApp request sent — see the log below.', 'pol')
 
   if (!c) return <Layout title="Insurance case" back={back}>{msg ? <div className="hint">{msg.text}</div> : <Loading />}</Layout>
@@ -188,6 +192,32 @@ export default function InsuranceCasePage() {
           {nomDirty ? <span className="muted-note" style={{ color: '#b45309', fontWeight: 600 }}>● You have not saved these details yet</span>
             : !c.nominee.missing.length && <span className="muted-note" style={{ color: '#0f6b3a', fontWeight: 600 }}>✓ Nominee details saved</span>}
         </div>}
+        {c.can_correct_nominee && !fix && (
+          <div style={{ marginTop: 10 }}>
+            <div className="muted-note" style={{ marginBottom: 6 }}>The policy is already issued. A change needs a reason and is logged.</div>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => setFix({ nominee_name: sv.name || '', nominee_age: sv.age || '', nominee_relation: sv.relation || '', nominee_relation_other: sv.relation_other || '', reason: '' })}>Correct nominee details</button>
+          </div>)}
+        {fix && (
+          <div style={{ marginTop: 12, padding: 14, border: '1px solid #f3dca0', background: '#fffaf0', borderRadius: 12 }}>
+            <div style={{ fontWeight: 700, marginBottom: 8 }}>Correct nominee details</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 10 }}>
+              <div className="field"><label>Nominee name</label><input className="input" value={fix.nominee_name} onChange={(e) => setFix({ ...fix, nominee_name: e.target.value })} /></div>
+              <div className="field"><label>Nominee age</label><input className="input" type="number" min="1" max="120" value={fix.nominee_age} onChange={(e) => setFix({ ...fix, nominee_age: e.target.value })} /></div>
+              <div className="field"><label>Relation</label><select className="input" value={fix.nominee_relation} onChange={(e) => setFix({ ...fix, nominee_relation: e.target.value })}>
+                <option value="">Select</option>{c.options.nominee_relations.map((r) => <option key={r}>{r}</option>)}</select></div>
+              {fix.nominee_relation === 'Other' && <div className="field"><label>Specify relation</label><input className="input" value={fix.nominee_relation_other} onChange={(e) => setFix({ ...fix, nominee_relation_other: e.target.value })} /></div>}
+            </div>
+            <div className="field"><label>Why is it being corrected? *</label><input className="input" value={fix.reason} onChange={(e) => setFix({ ...fix, reason: e.target.value })} placeholder="e.g. spelling of the name was wrong" /></div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="btn btn-primary btn-sm" disabled={busy || !fix.reason.trim() || !fix.nominee_name.trim() || !fix.nominee_age || !fix.nominee_relation} onClick={correctNominee}>Save correction</button>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setFix(null)}>Cancel</button>
+            </div>
+          </div>)}
+        {(c.nominee_corrections || []).length > 0 && (
+          <div style={{ marginTop: 12 }}>
+            <div className="muted-note" style={{ fontWeight: 600, marginBottom: 4 }}>Corrections made after the policy</div>
+            {c.nominee_corrections.map((x, i) => <div key={i} className="muted-note" style={{ padding: '2px 0' }}>• {x.reason} — {x.by || '—'}, {fmtDateTime(x.at)}</div>)}
+          </div>)}
         <Msg area="nom" />
       </Step>
 

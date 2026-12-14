@@ -112,6 +112,9 @@ const ICON_BY_LABEL = {
 }
 const iconOf = (m) => ((m.icon?.type === ActivityIcon || m.icon?.type === UsersIcon) && ICON_BY_LABEL[m.label]) || m.icon
 
+const REQ_ITEM = { to: '/stock-requests', icon: <ActivityIcon w={18} h={18} />, label: 'Stock requests', live: true }
+const PRICE_ITEM = { to: '/pricing', icon: <ActivityIcon w={18} h={18} />, label: 'Price master', live: true }
+const SETTINGS_ITEM = { to: '/settings', icon: <SettingsIcon w={18} h={18} />, label: 'Settings', live: true }
 const KPI_ITEM = { to: '/owner/kpi', icon: <ActivityIcon w={18} h={18} />, label: 'KPI view', live: true }
 const FLOW_ITEM = { to: '/workflow', icon: <ActivityIcon w={18} h={18} />, label: 'Deal workflow', live: true }
 // PBA menu — matches the prototype. `live: true` items are wired routes;
@@ -128,7 +131,9 @@ const PBA_MENU = [
   FLOW_ITEM,
   {                   icon: <NavIco src="navbar/09-deliveries.png" w={18} h={18} alt="deliveries"  />, label: 'Deliveries'},
   { to: '/targets', icon: <NavIco src="navbar/10-targets.png"    w={18} h={18} alt="targets"     />, label: 'Targets', live: true },
+  { to: '/stock-requests', icon: <ActivityIcon w={18} h={18} />, label: 'Stock', live: true },
   {                   icon: <NavIco src="navbar/11-reports.png"    w={18} h={18} alt="reports"     />, label: 'Reports'   },
+  SETTINGS_ITEM,
 ]
 
 // Admin menu
@@ -149,6 +154,8 @@ const ADMIN_MENU = [
   PBA_REPORT_ITEM,
   CRE_REPORT_ITEM,
   { to: '/stock', icon: <ActivityIcon w={18} h={18} />, label: 'Stock', live: true },
+  REQ_ITEM,
+  PRICE_ITEM,
   { to: '/targets', icon: <ActivityIcon w={18} h={18} />, label: 'Targets', live: true },
   { to: '/whatsapp-settings', icon: <ActivityIcon w={18} h={18} />, label: 'WhatsApp links', live: true },
   { to: '/settings', icon: <SettingsIcon w={18} h={18} />, label: 'Settings', live: true },
@@ -159,31 +166,36 @@ const STOCK_ITEM = { to: '/stock', icon: <ActivityIcon w={18} h={18} />, label: 
 const TARGET_ITEM = { to: '/targets', icon: <ActivityIcon w={18} h={18} />, label: 'Targets', live: true }
 const WA_ITEM = { to: '/whatsapp-settings', icon: <ActivityIcon w={18} h={18} />, label: 'WhatsApp links', live: true }
 const ACCOUNTS_ITEM = { to: '/accounts', icon: <ActivityIcon w={18} h={18} />, label: 'Accounts', live: true }
-const OWNER_MENU = [{ to: '/owner/dashboard', icon: <ActivityIcon w={18} h={18} />, label: 'Dashboard', live: true }, { to: '/owner', icon: <ActivityIcon w={18} h={18} />, label: 'Approvals', live: true }, { to: '/owner/report', icon: <ActivityIcon w={18} h={18} />, label: 'Owner report', live: true }, KPI_ITEM, FLOW_ITEM, ACCOUNTS_ITEM, PBA_REPORT_ITEM, CRE_REPORT_ITEM, STOCK_ITEM, TARGET_ITEM, WA_ITEM, { to: '/settings', icon: <SettingsIcon w={18} h={18} />, label: 'Settings', live: true }]
+const OWNER_MENU = [{ to: '/owner/dashboard', icon: <ActivityIcon w={18} h={18} />, label: 'Dashboard', live: true }, { to: '/owner', icon: <ActivityIcon w={18} h={18} />, label: 'Approvals', live: true }, { to: '/owner/report', icon: <ActivityIcon w={18} h={18} />, label: 'Owner report', live: true }, KPI_ITEM, FLOW_ITEM, ACCOUNTS_ITEM, PBA_REPORT_ITEM, CRE_REPORT_ITEM, STOCK_ITEM, REQ_ITEM, PRICE_ITEM, TARGET_ITEM, WA_ITEM, { to: '/settings', icon: <SettingsIcon w={18} h={18} />, label: 'Settings', live: true }]
 const GM_MENU = [
   { to: '/gm', icon: <ActivityIcon w={18} h={18} />, label: 'Dashboard', live: true },
   { to: '/gm/report', icon: <ActivityIcon w={18} h={18} />, label: 'Report', live: true },
   TARGET_ITEM,
   { ...FLOW_ITEM, label: 'Deal' },
   STOCK_ITEM,
+  REQ_ITEM,
+  PRICE_ITEM,
   { to: '/gm/rto', icon: <ActivityIcon w={18} h={18} />, label: 'RTO', live: true },
   { to: '/gm/atw', icon: <ActivityIcon w={18} h={18} />, label: 'ATW', live: true },
   { to: '/insurance', icon: <ActivityIcon w={18} h={18} />, label: 'Insurance', live: true },
   { to: '/gm/pba-reports', icon: <ActivityIcon w={18} h={18} />, label: 'PBA Reports', live: true },
   { to: '/gm/cre-reports', icon: <ActivityIcon w={18} h={18} />, label: 'CRE Reports', live: true },
+  SETTINGS_ITEM,
 ]
-const RTO_MENU   = [{ to: '/rto',   icon: <ActivityIcon w={18} h={18} />, label: 'Registrations', live: true }]
+const RTO_MENU   = [{ to: '/rto',   icon: <ActivityIcon w={18} h={18} />, label: 'Registrations', live: true }, SETTINGS_ITEM]
 
-const INSURANCE_MENU = [{ to: '/insurance', icon: <ActivityIcon w={18} h={18} />, label: 'Insurance', live: true }]
+const INSURANCE_MENU = [{ to: '/insurance', icon: <ActivityIcon w={18} h={18} />, label: 'Insurance', live: true }, SETTINGS_ITEM]
 const CRE_MENU = [
   { to: '/dashboard', icon: <ActivityIcon w={18} h={18} />, label: 'Dashboard', live: true },
   { to: '/cre/walkin', icon: <ActivityIcon w={18} h={18} />, label: 'Walkin', live: true },
   { to: '/cre/leadsquare', icon: <ActivityIcon w={18} h={18} />, label: 'LeadSquare', live: true },
   { to: '/followups', icon: <ActivityIcon w={18} h={18} />, label: 'Follow Ups', live: true },
+  { to: '/stock-requests', icon: <ActivityIcon w={18} h={18} />, label: 'Stock', live: true },
   { to: '/cre/test-rides', icon: <ActivityIcon w={18} h={18} />, label: 'Test rides', live: true },
   { to: '/final-reviews', icon: <ActivityIcon w={18} h={18} />, label: 'Final reviews', live: true },
   { to: '/insurance', icon: <ActivityIcon w={18} h={18} />, label: 'Insurance', live: true },
   FLOW_ITEM,
+  SETTINGS_ITEM,
 ]
 const MENU_BY_ROLE = { INSURANCE: INSURANCE_MENU, PBA: PBA_MENU, CRE: CRE_MENU, ADMIN: ADMIN_MENU, OWNER: OWNER_MENU, GM: GM_MENU, RTO: RTO_MENU }   // CRE uses the PBA screens
 // Slimmer sidebar on desktop (mobile drawer keeps its own width)

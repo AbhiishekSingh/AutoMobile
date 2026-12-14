@@ -15,3 +15,5 @@ from app.modules.stock import models as stock_models  # noqa: F401
 from app.modules.vstock import models as vstock_models  # noqa: F401
 from app.modules.targets import models as target_models  # noqa: F401
 from app.modules.whatsapp import models as whatsapp_models  # noqa: F401
+from app.modules.pricing import models as pricing_models  # noqa: F401
+from app.modules.stock_requests import models as stock_request_models  # noqa: F401

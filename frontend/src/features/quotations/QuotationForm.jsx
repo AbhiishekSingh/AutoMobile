@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import api from '../../lib/api'
 
@@ -53,6 +53,16 @@ export default function QuotationForm({ lead, lookups, onClose, onCreated }) {
     { document_name: 'GST / IT RETURN', required: true },
   ])
 
+  // The on-road price comes from the Price master when one is set for this model (colour-specific first)
+  const [masterPrice, setMasterPrice] = useState(null)
+  useEffect(() => {
+    if (!form.model_id) { setMasterPrice(null); return }
+    let live = true
+    api.get('/pricing/lookup', { params: { model_id: form.model_id, color: form.color || '' } })
+      .then((r) => { if (!live) return; if (r.data.found) { setMasterPrice(r.data); setForm((f) => ({ ...f, on_road_price: r.data.on_road })) } else setMasterPrice(null) })
+      .catch(() => live && setMasterPrice(null))
+    return () => { live = false }
+  }, [form.model_id, form.color])
   const setF = (key) => (e) => setForm({ ...form, [key]: e.target.value })
   const setChk = (key) => (e) => setForm({ ...form, [key]: e.target.checked })
   const isEmi = form.payment_type === 'EMI'
@@ -154,8 +164,8 @@ export default function QuotationForm({ lead, lookups, onClose, onCreated }) {
               </select></div>
             <div className="field"><label>Colour</label>
               <input className="input" value={form.color} onChange={setF('color')} /></div>
-            <div className="field"><label>On Road Price (₹)</label>
-              <input className="input" type="number" value={form.on_road_price} onChange={setF('on_road_price')} required /></div>
+            <div className="field"><label>On Road Price (₹) {masterPrice && <span style={{ color: '#047857', fontWeight: 400 }}>— from the Price master</span>}</label>
+              <input className="input" type="number" value={form.on_road_price} onChange={setF('on_road_price')} required readOnly={!!masterPrice} style={masterPrice ? { background: '#f1f5f9' } : undefined} /></div>
             <div className="field"><label>Discount / Offered Price (₹) <span style={{ color: '#B45309', fontWeight: 400 }}>— internal, not shown to customer</span></label>
               <input className="input" type="number" min="0" value={form.discounted_price} onChange={setF('discounted_price')} /></div>
             <div className="field"><label>Payment</label>

@@ -32,10 +32,10 @@ def _page(db, rec, lead, token, rel=None, error="") -> str:
     rel = f"{token}/" if rel is None else rel       # links are relative so they work behind /api
     d = dlv.delivery_data(db, lead, rec)
     rows = [("Receipt no.", d["receipt_no"]), ("Customer", d["customer_name"]), ("Mobile", d["mobile"]),
-            ("Vehicle", f'{d["model"] or ""} {d["color"] or ""}'.strip() or "-"), ("Chassis no.", d["chassis_no"]),
-            ("Engine no.", d["engine_no"]), ("Registration no.", d["registration_no"] or "-"),
-            ("Delivery date", d["delivery_date"].strftime("%d-%m-%Y")),
-            ("Total amount paid", f'Rs. {d["total_paid"]:,.2f}'), ("Outstanding", f'Rs. {d["outstanding"]:,.2f}')]
+            ("Vehicle", f'{d["model"] or ""} {d["color"] or ""}'.strip() or "-"), ("Chassis no.", d["chassis_no"] or "-"),
+            ("Engine no.", d["engine_no"] or "-"), ("Registration no.", d["registration_no"] or "-"),
+            ("Date of delivery", d["delivery_date"].strftime("%d-%m-%Y")),
+            ("Total amount paid", f'Rs. {d["total_paid"]:,.2f}')]
     trs = "".join(f"<tr><td>{escape(a)}</td><td><b>{escape(str(b))}</b></td></tr>" for a, b in rows)
     if rec.agreed_at:
         action = f'<div class="ok">Thank you. Your acknowledgement was recorded on {rec.agreed_at:%d-%m-%Y %H:%M}.</div>'

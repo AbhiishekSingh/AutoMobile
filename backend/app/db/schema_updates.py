@@ -94,6 +94,8 @@ def apply_schema_updates(engine) -> None:
     from app.modules.rto_docs.models import RtoDocProfile
     from app.modules.sync_log.models import SyncFailure
     from app.modules.owner_flow.models import OwnerStageApproval
+    from app.modules.pricing.models import PriceMaster
+    from app.modules.stock_requests.models import StockRequest
 
     with engine.begin() as conn:
         conn.execute(text("ALTER TABLE lead ADD COLUMN IF NOT EXISTS branch_code VARCHAR"))
@@ -141,7 +143,8 @@ def apply_schema_updates(engine) -> None:
                                                     OwnerApproval.__table__, AtwApproval.__table__,
                                                     InvoiceDetail.__table__, DeliveryRecord.__table__,
                                                     StockItem.__table__, StockMovement.__table__, StockUnit.__table__, StockUnitEvent.__table__,
-                                                    SalesTarget.__table__, WhatsappMessage.__table__, DealerLink.__table__])
+                                                    SalesTarget.__table__, WhatsappMessage.__table__, DealerLink.__table__,
+                                                    PriceMaster.__table__, StockRequest.__table__])
         # "I AGREE" columns on payment (table may already exist without them)
         for col, typ in (("agree_token", "VARCHAR"), ("agreed_at", "TIMESTAMP"), ("agreed_ip", "VARCHAR"),
                          ("agreed_user_agent", "VARCHAR"), ("agreed_receipt_snapshot", "TEXT")):

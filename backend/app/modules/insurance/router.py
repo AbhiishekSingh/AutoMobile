@@ -16,7 +16,9 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_roles
+from app.modules.audit.models import AuditLog
 from app.modules.audit.service import record_changes
+from app.modules.notifications.models import NotificationType
 from app.modules.documents import service as docs
 from app.modules.documents.models import CustomerDocument
 from app.modules.handoffs import service as hsvc
@@ -25,7 +27,7 @@ from app.modules.insurance import service as svc
 from app.modules.leads.models import Lead
 from app.modules.payments import service as pay_svc
 from app.modules.users.access import get_visible_lead, scope_leads
-from app.modules.users.models import AppUser
+from app.modules.users.models import AppUser, Role
 from app.modules.whatsapp.models import WhatsappMessage
 
 router = APIRouter(tags=["insurance"])
@@ -149,6 +151,8 @@ def case_detail(lead_id: int, user: AppUser = Depends(get_current_user), db: Ses
         "can_add_new_policy": user.role.value in WRITE and case.status == "COMPLETED" and (case.policy_status or "ACTIVE") == "CANCELLED",
         "addons": [hsvc.ADDONS[k] for k in (case.addons or (inv.insurance_addon if inv else "") or "").split(",") if k in hsvc.ADDONS],
         "docs_verified": {"at": case.docs_verified_at, "by": case.docs_verified_by.full_name if case.docs_verified_by else None},
+        "can_correct_nominee": user.role.value in CORRECT_NOMINEE and case.status == "COMPLETED",
+        "nominee_corrections": _nominee_corrections(db, case),
         "can_edit_details": user.role.value in ("ADMIN", "CRE") and case.status != "COMPLETED",   # policy type + nominee are the PBA's; Insurance only views
         "can_edit": user.role.value in ("INSURANCE", "ADMIN", "CRE") and case.status != "COMPLETED",
         "can_send_whatsapp": user.role.value in ("INSURANCE", "ADMIN", "CRE") and case.status == "COMPLETED" and bool(case.pdf_stored_path)
@@ -210,6 +214,72 @@ def verify_documents(lead_id: int, user: AppUser = Depends(get_current_user), db
         case.status = "IN_PROGRESS"
     record_changes(db, entity_type="insurance", entity_id=case.id, before={"docs_verified_at": None}, after=case,
                    fields=("docs_verified_at",), changed_by_user_id=user.user_id)
+    db.commit()
+    return {"ok": True}
+
+
+# ---------- correct the nominee after the policy was issued ----------
+CORRECT_NOMINEE = ("INSURANCE", "ADMIN", "CRE")
+
+
+def _nominee_corrections(db, case):
+    rows = (db.query(AuditLog).filter(AuditLog.entity_type == "insurance", AuditLog.entity_id == case.id,
+                                      AuditLog.field_name == "nominee_correction_reason")
+            .order_by(AuditLog.id.desc()).limit(20).all())
+    return [{"reason": r.new_value, "by": r.changed_by.full_name if r.changed_by else None, "at": r.changed_at} for r in rows]
+
+
+class NomineeCorrection(BaseModel):
+    nominee_name: str
+    nominee_age: int
+    nominee_relation: str
+    nominee_relation_other: Optional[str] = None
+    reason: str
+
+
+@router.post("/insurance/cases/{lead_id}/nominee-correction", dependencies=[Depends(require_roles(*CORRECT_NOMINEE))])
+def correct_nominee(lead_id: int, body: NomineeCorrection, user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Change the nominee after the policy was issued. A reason is required; the old and new values are logged and the
+    PBA and the Insurance team are told the policy may need to be re-issued."""
+    from app.modules.notifications.service import create_notification
+    lead = get_visible_lead(db, user, lead_id)
+    case = hsvc.get_case(db, InsuranceCase, lead_id)
+    if not case:
+        raise HTTPException(404, "No insurance file for this customer yet")
+    if case.status != "COMPLETED":
+        raise HTTPException(400, "The policy is not issued yet - change the nominee with the normal Save button")
+    reason = (body.reason or "").strip()
+    if len(reason) < 3:
+        raise HTTPException(400, "Please write why the nominee is being corrected")
+    name = (body.nominee_name or "").strip()
+    if not name:
+        raise HTTPException(400, "Enter the nominee name")
+    if not (1 <= body.nominee_age <= 120):
+        raise HTTPException(400, "The nominee age must be between 1 and 120")
+    if body.nominee_relation not in hsvc.NOMINEE_RELATIONS:
+        raise HTTPException(400, "Unknown nominee relation")
+    other = (body.nominee_relation_other or "").strip() or None
+    if body.nominee_relation == "Other" and not other:
+        raise HTTPException(400, "Say what the nominee's relation is")
+    fields = ("nominee_name", "nominee_age", "nominee_relation", "nominee_relation_other")
+    before = {f: getattr(case, f) for f in fields}
+    case.nominee_name, case.nominee_age, case.nominee_relation = name, body.nominee_age, body.nominee_relation
+    case.nominee_relation_other = other if body.nominee_relation == "Other" else None
+    case.updated_by_user_id = user.user_id
+    inv = hsvc.get_case(db, InvoiceDetail, lead_id)          # keep the invoice copy of the nominee the same
+    if inv:
+        inv.nominee_name, inv.nominee_age, inv.nominee_relation = case.nominee_name, case.nominee_age, case.nominee_relation
+        inv.nominee_relation_other = case.nominee_relation_other
+    n = record_changes(db, entity_type="insurance", entity_id=case.id, before=before, after=case, fields=fields, changed_by_user_id=user.user_id)
+    if not n:
+        raise HTTPException(400, "Nothing was changed")
+    db.add(AuditLog(entity_type="insurance", entity_id=case.id, field_name="nominee_correction_reason", old_value=None,
+                    new_value=reason, changed_by_user_id=user.user_id))
+    recipients = [lead.assigned_user_id] + hsvc._ids(db, [Role.INSURANCE])
+    for uid in dict.fromkeys(recipients):
+        create_notification(db, user_id=uid, type_=NotificationType.NOMINEE_CORRECTED, title="Nominee corrected",
+                            message=f"{hsvc._who(lead)}: nominee changed after the policy was issued. Reason: {reason}. The policy PDF may need to be re-issued.",
+                            reference_type="lead", reference_id=lead.lead_id, actor_user_id=user.user_id)
     db.commit()
     return {"ok": True}
 

@@ -10,9 +10,8 @@ from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 NAVY, ORANGE, GREY = colors.HexColor("#2b2560"), colors.HexColor("#f5820c"), colors.HexColor("#f4f4f4")
-ACK_TEXT = ("I hereby confirm that I have received the vehicle along with the applicable documents and "
-            "accessories. I acknowledge the payment details and vehicle information mentioned in this "
-            "delivery receipt.")
+ACK_TEXT = ("I hereby confirm that I have received the vehicle. I acknowledge the amount paid and the "
+            "vehicle details mentioned in this delivery receipt.")
 
 
 def _inr(v):
@@ -44,56 +43,25 @@ def build_delivery_pdf(data: dict, ack: dict | None = None) -> bytes:
                                ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
         story.extend([B(title, size=10, textColor=NAVY), Spacer(1, 1), t, Spacer(1, 5)])
 
-    block("CUSTOMER", [("Receipt no.", data["receipt_no"]), ("Delivery date", _d(data["delivery_date"])),
-                       ("Customer name", data["customer_name"]), ("Mobile", data["mobile"]),
-                       ("Enquiry no. / Booking no.", f'{data["enquiry_no"]} / {data["booking_no"]}')])
-    block("VEHICLE", [("Model / colour", f'{data["model"] or "-"} / {data["color"] or "-"}'),
-                      ("SKU code", data["sku_code"] or "-"), ("Chassis no.", data["chassis_no"]),
-                      ("Engine no.", data["engine_no"]),
-                      ("Invoice no. / date", f'{data["invoice_no"] or "-"} / {_d(data["invoice_date"])}'),
-                      ("Registration no.", data["registration_no"] or "-"),
-                      ("Number plate type", data["plate_type"] or "-"),
-                      *([("Choice number", data["choice_number"] or "-")] if data.get("plate_type") == "Choice No." else []),
-                      ("Delivery location", data["branch_name"])])
-    acc = lambda ok: "[X]" if ok else "[ ]"
-    block("ACCESSORIES &amp; WARRANTY PROVIDED",
-          [("Accessories", f'{acc(data["acc_helmet"])} Studio Helmet &nbsp;&nbsp; {acc(data["acc_parking_cover"])} Parking Cover '
-                           f'&nbsp;&nbsp; {acc(data["rsa_one_year"])} RSA 1 Year'),
-           ("Engine warranty", data["warranty_text"])])
-    block("INSURANCE &amp; DOCUMENTS",
-          [("Insurance", data["insurance_text"]), ("Documents submitted", data["documents_text"])])
-
-    rows = [[B("Date"), B("Receipt no."), B("Mode"), B("Reference / bank"), B("Amount")]]
-    for p in data["payments"]:
-        rows.append([P(_d(p["payment_date"])), P(p["receipt_no"]), P(p["mode_label"]),
-                     P(" ".join(x for x in (p["reference"], p["finance_bank_name"]) if x) or "-"), P(_inr(p["amount"]))])
-    pt = Table(rows, colWidths=[24 * mm, 42 * mm, 28 * mm, 46 * mm, 34 * mm])
-    pt.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cccccc")),
-                            ("BACKGROUND", (0, 0), (-1, 0), GREY)]))
-    story += [KeepTogether([B("PAYMENT HISTORY", size=10, textColor=NAVY), Spacer(1, 1), pt]), Spacer(1, 5)]
-
-    tot = [("Total vehicle cost (on-road price)", _inr(data["total_cost"])),
-           ("Booking amount paid", _inr(data["booking_paid"])),
-           ("Subsequent payments", _inr(data["subsequent_paid"])),
-           ("&nbsp;&nbsp;&nbsp;of which finance amount", _inr(data["finance_paid"])),
-           ("Total amount paid by customer", _inr(data["total_paid"])),
-           ("Outstanding amount", _inr(data["outstanding"]))]
-    if data.get("insurance_premium") is not None:
-        tot.insert(1, ("&nbsp;&nbsp;&nbsp;Insurance premium (included in on-road price)", _inr(data["insurance_premium"])))
-    tt = Table([[B(a), B(b)] for a, b in tot], colWidths=[110 * mm, 64 * mm])
+    # Same idea as the payment receipt: who, which bike, when delivered, and the total amount paid.
+    block("CUSTOMER", [("Receipt no.", data["receipt_no"]), ("Date of delivery", _d(data["delivery_date"])),
+                       ("Customer name", data["customer_name"]), ("Mobile", data["mobile"])])
+    block("VEHICLE", [("Model", data["model"] or "-"), ("Colour", data["color"] or "-"),
+                      ("Chassis no.", data["chassis_no"] or "-"), ("Engine no.", data["engine_no"] or "-"),
+                      ("Registration no.", data["registration_no"] or "-")])
+    tt = Table([[B("Total amount paid by customer"), B(_inr(data["total_paid"]))]], colWidths=[110 * mm, 64 * mm])
     tt.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.8, NAVY), ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f0eefa")),
-                            ("ALIGN", (1, 0), (1, -1), "RIGHT")]))
-    story += [KeepTogether([B("TOTAL AMOUNT PAID", size=10, textColor=NAVY), Spacer(1, 1), tt]), Spacer(1, 7)]
+                            ("ALIGN", (1, 0), (1, -1), "RIGHT"), ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+    story += [KeepTogether([B("AMOUNT PAID", size=10, textColor=NAVY), Spacer(1, 1), tt]), Spacer(1, 10)]
     if data.get("exception_note"):
         story += [P(f'<font color="#b3261e"><b>Note:</b> {data["exception_note"]}</font>', size=8.5), Spacer(1, 6)]
 
     mark = "[X]" if ack else "[ ]"
     ack_rows = [[P(ACK_TEXT, size=9)], [B(f"{mark}  I AGREE", size=11)],
-                [P(f'Customer: {data["customer_name"]} &nbsp;|&nbsp; Mobile: {data["mobile"]} &nbsp;|&nbsp; '
-                   f'Registration no.: {data["registration_no"] or "-"} &nbsp;|&nbsp; Delivery date: {_d(data["delivery_date"])}', size=8.5)]]
+                [P(f'Customer name: <b>{data["customer_name"]}</b> &nbsp;|&nbsp; Date of delivery: {_d(data["delivery_date"])}', size=8.5)]]
     ack_rows.append([P(f'<font color="#1b6b34"><b>Digitally acknowledged by the customer on {_d(ack["agreed_at"], "%d-%m-%Y at %H:%M")}'
                        f'{" (IP " + ack["ip"] + ")" if ack.get("ip") else ""}.</b></font>', size=8.5)] if ack
-                    else [P("Customer signature / digital acknowledgement: ____________________", size=8.5)])
+                    else [P("Customer signature: ______________________________", size=9)])
     at = Table(ack_rows, colWidths=[174 * mm])
     at.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.8, ORANGE), ("TOPPADDING", (0, 0), (-1, -1), 4),
                             ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))

@@ -77,12 +77,12 @@ export default function AccessoriesPanel() {
   shown.forEach((i) => { const g = ((groups[i.kind] ||= {})[i.sub_type + '|' + i.name] ||= { sub_type: i.sub_type, name: i.name, price: i.price, details: i.details, rows: [] }); g.rows.push(i); if (!g.price && i.price) g.price = i.price; if (!g.details && i.details) g.details = i.details })
   const allGs = Object.keys(KINDS).filter((k) => groups[k]).flatMap((k) => Object.values(groups[k]).map((g) => [k, g]))   // every product, in order
   const pageGs = allGs.slice((Math.min(pg.stock, Math.max(1, Math.ceil(allGs.length / psz))) - 1) * psz, Math.min(pg.stock, Math.max(1, Math.ceil(allGs.length / psz))) * psz)
+  const SZ = { XS: 0, S: 1, M: 2, L: 3, XL: 4, XXL: 5, '2XL': 5, '3XL': 6 }
+  const bySize = (a, b) => (SZ[a.variant?.toUpperCase()] ?? 50) - (SZ[b.variant?.toUpperCase()] ?? 50) || (a.color || '').localeCompare(b.color || '')
   const sortedList = [...shown].sort((a, b) => a.kind.localeCompare(b.kind) || (a.sub_type || '').localeCompare(b.sub_type || '') || a.name.localeCompare(b.name) || bySize(a, b))
   const listPage = Math.min(pg.list, Math.max(1, Math.ceil(sortedList.length / psz)))
   const listRows = sortedList.slice((listPage - 1) * psz, listPage * psz)
   const sum = (rows, f) => rows.reduce((a, r) => a + f(r), 0)
-  const SZ = { XS: 0, S: 1, M: 2, L: 3, XL: 4, XXL: 5, '2XL': 5, '3XL': 6 }
-  const bySize = (a, b) => (SZ[a.variant?.toUpperCase()] ?? 50) - (SZ[b.variant?.toUpperCase()] ?? 50) || (a.color || '').localeCompare(b.color || '')
 
   const addItem = () => run(async () => {
     const r = await api.post('/stock/items', body(nf))

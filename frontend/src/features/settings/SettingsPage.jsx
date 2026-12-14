@@ -18,7 +18,9 @@ function Box({ m }) {
 
 function MyProfile() {
   const { user, refreshUser } = useAuth()
-  const locked = !!user?.via_branch || user?.login_enabled === false     // PBA working under a branch login
+  const isPba = user?.role === 'PBA'                                     // PBA: details are read-only (Admin changes them)
+  const noPw = !!user?.via_branch || user?.login_enabled === false       // PBA working under a branch login has no password
+  const locked = noPw || isPba
   const [f, setF] = useState({ full_name: user?.full_name || '', phone: user?.phone || '', email: user?.email || '' })
   const [pw, setPw] = useState({ current_password: '', new_password: '', again: '' })
   const [m1, setM1] = useState(null)
@@ -49,7 +51,7 @@ function MyProfile() {
         <h3 style={{ margin: '0 0 10px', fontSize: 15 }}>My details</h3>
         <Row k="Login ID" v={user?.login_id} /><Row k="Role" v={user?.role} />
         <form onSubmit={saveProfile} style={{ marginTop: 12 }}>
-          {locked && <div className="hint" style={{ marginBottom: 10 }}>You are working under your branch login, so your details can only be changed by an Admin.</div>}
+          {locked && <div className="hint" style={{ marginBottom: 10 }}>{isPba ? 'Your details can only be changed by an Admin. Please ask them if something is wrong.' : 'You are working under your branch login, so your details can only be changed by an Admin.'}</div>}
           <div className="field"><label>Full name</label><input className="input" disabled={locked} value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} /></div>
           <div className="field"><label>Mobile (WhatsApp)</label><input className="input" disabled={locked} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="10-digit number" /></div>
           <div className="field"><label>E-mail</label><input className="input" type="email" disabled={locked} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
@@ -62,7 +64,7 @@ function MyProfile() {
       </div>
       <div>
         <h3 style={{ margin: '0 0 10px', fontSize: 15 }}>Change password</h3>
-        {locked ? <div className="hint">Your password belongs to the branch login. Ask an Admin if your PIN needs changing.</div> : (
+        {noPw ? <div className="hint">Your password belongs to the branch login. Ask an Admin if your PIN needs changing.</div> : (
           <form onSubmit={changePw}>
             <div className="field"><label>Current password</label><input className="input" type="password" autoComplete="current-password" value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} /></div>
             <div className="field"><label>New password <span className="muted-note">(at least 6 characters)</span></label><input className="input" type="password" autoComplete="new-password" value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value })} /></div>

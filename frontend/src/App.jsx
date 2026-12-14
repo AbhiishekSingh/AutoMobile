@@ -25,6 +25,8 @@ import OwnerDashboardPage from './features/owner/OwnerDashboardPage'
 import HomeDashboardPage from './features/owner/HomeDashboardPage'
 import OwnerKpiPage from './features/owner/OwnerKpiPage'
 import TargetsPage from './features/targets/TargetsPage'
+import PricingPage from './features/pricing/PricingPage'
+import StockRequestsPage from './features/stockrequests/StockRequestsPage'
 import SettingsPage from './features/settings/SettingsPage'
 import WhatsAppSettingsPage from './features/whatsapp/WhatsAppSettingsPage'
 import UsersPage from './features/admin/UsersPage'
@@ -107,6 +109,8 @@ export default function App() {
           <Route path="/targets" element={<ProtectedRoute roles={['OWNER', 'GM', 'ADMIN', 'PBA', 'CRE']}><TargetsPage /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
           <Route path="/whatsapp-settings" element={<ProtectedRoute roles={['OWNER', 'GM', 'ADMIN']}><WhatsAppSettingsPage /></ProtectedRoute>} />
+          <Route path="/pricing" element={<ProtectedRoute roles={['OWNER', 'GM', 'ADMIN']}><PricingPage /></ProtectedRoute>} />
+          <Route path="/stock-requests" element={<ProtectedRoute roles={['PBA', 'CRE', 'OWNER', 'GM', 'ADMIN']}><StockRequestsPage /></ProtectedRoute>} />
           <Route path="/stock" element={<ProtectedRoute roles={['OWNER', 'GM', 'ADMIN']}><StockPage /></ProtectedRoute>} />
           <Route path="/admin" element={<ProtectedRoute roles={['ADMIN']}><UsersPage /></ProtectedRoute>} />
           <Route path="/admin/branches" element={<ProtectedRoute roles={['ADMIN']}><BranchesPage /></ProtectedRoute>} />
