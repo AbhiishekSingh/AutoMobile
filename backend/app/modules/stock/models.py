@@ -62,3 +62,17 @@ class StockMovement(Base):
 
     item = relationship("StockItem")
     by_user = relationship("AppUser", foreign_keys=[by_user_id])
+
+
+class StockProductImage(Base):
+    """One picture per accessory product (kind + type + name), shared by all its sizes and colours."""
+    __tablename__ = "stock_product_image"
+    __table_args__ = (UniqueConstraint("kind", "sub_type", "name", name="uq_stock_product_image"),)
+
+    id = Column(Integer, primary_key=True)
+    kind = Column(String, nullable=False)
+    sub_type = Column(String, nullable=False, default="")
+    name = Column(String, nullable=False)
+    stored_path = Column(String, nullable=False)
+    content_type = Column(String, nullable=False)
+    updated_at = Column(DateTime, default=now_ist, onupdate=now_ist, nullable=False)

@@ -12,6 +12,8 @@ class PaymentCreate(BaseModel):
     reference: Optional[str] = None             # UTR / UPI id / cheque no. / card slip
     finance_bank_name: Optional[str] = None     # for mode FINANCE
     remark: Optional[str] = None
+    voucher_type: Optional[str] = None          # ledger: L & T Finance / HDFC Bank / ... / Full Payment / Part Payment (required)
+    ledger_mode: Optional[str] = None           # ledger: which bank account it reached, e.g. UPI in HDFC (optional - Accounts can fill it)
 
 
 class FinanceUpdate(BaseModel):

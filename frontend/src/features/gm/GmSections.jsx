@@ -92,7 +92,7 @@ export default function GmSections({ start, end, branch }) {
             <thead><tr><th>CRE</th><th>Branches</th><th style={R}>Total leads</th><th style={R}>Contacted</th><th style={R}>Calls</th><th style={R}>Follow-up pending</th><th style={R}>Overdue</th><th style={R}>Test ride done</th><th style={R}>Booked</th><th style={R}>Delivered</th><th style={R}>Lost</th><th style={R}>Conv. %</th></tr></thead>
             <tbody>{d.cre.map((r) => (<tr key={r.cre_id}><td className="cell-primary">{r.name}</td><td>{r.branches.join(', ')}</td><td style={R}>{r.total}</td><td style={R}>{r.contacted}</td><td style={R}>{r.calls}</td><td style={R}>{r.pending}</td><td style={R}>{r.overdue}</td><td style={R}>{r.tr_completed}/{r.tr_scheduled}</td><td style={R}>{r.booked}</td><td style={R}>{r.delivered}</td><td style={R}>{r.lost}</td><td style={R}>{r.conversion_pct}%</td></tr>))}</tbody></table>
             {!d.cre.length && <div className="muted-note">No CRE data.</div>}
-            <div className="muted-note" style={{ marginTop: 8 }}>For dispositions, feedback, review log and drill-down open <Link to="/cre-reports">CRE reports</Link>.</div></div></div>
+            <div className="muted-note" style={{ marginTop: 8 }}>For dispositions, feedback, review log and drill-down open <Link to="/lead-reports">Lead reports</Link>.</div></div></div>
       </>)}
 
       <div className="card"><div className="card-header"><h3>Customer-wise booking status {Array.isArray(cust) && <span className="muted-note">({cust.length})</span>}</h3></div>

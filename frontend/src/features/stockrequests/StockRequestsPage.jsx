@@ -2,7 +2,7 @@
 //   PBA / CRE      : see which models are in stock (no chassis numbers) and ask for one - only an available model can be requested.
 //   Owner/GM/Admin : see every request and allocate a chassis, put it on order, or reject it.
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import Layout from '../../components/Layout'
 import { confirmDialog } from '../../components/Dialog'
 import { Empty, Loading, errText, fmtDateTime } from '../../components/ui'
@@ -36,6 +36,7 @@ function RequestDialog({ model, lead, onClose, onDone }) {
   const [note, setNote] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const none = model.mine + model.elsewhere === 0
   const go = async (e) => {
     e.preventDefault(); setErr(''); setBusy(true)
     try { await api.post('/stock-requests', { model_name: model.model, color: color === '*' ? '' : color, note, lead_id: lead ? Number(lead) : null }); onDone() }
@@ -43,16 +44,17 @@ function RequestDialog({ model, lead, onClose, onDone }) {
   }
   return (
     <div className="sr-box" onClick={onClose}><form className="sr-dlg" onClick={(e) => e.stopPropagation()} onSubmit={go}>
-      <h3 style={{ margin: '0 0 12px' }}>Request {model.model}</h3>
+      <h3 style={{ margin: '0 0 12px' }}>{none ? 'Notify GM' : 'Request'} {model.model}</h3>
+      {none && <div className="hint" style={{ marginBottom: 10, background: '#FEF3C7', color: '#78350F' }}>None in stock right now. The GM will be told, and will put it on order or reply to you.</div>}
       <div className="field"><label>Colour</label>
         <select className="input" required value={color} onChange={(e) => setColor(e.target.value)}>
           <option value="">Select colour</option><option value="*">Any colour</option>
-          {model.colors.map((c) => <option key={c.color} value={c.color}>{c.color} ({c.mine + c.elsewhere} available)</option>)}</select></div>
+          {model.colors.map((c) => <option key={c.color} value={c.color}>{c.color} ({c.mine + c.elsewhere ? `${c.mine + c.elsewhere} available` : 'not available'})</option>)}</select></div>
       {lead && <div className="muted-note" style={{ marginBottom: 10 }}>This request will be linked to the customer's enquiry.</div>}
       <div className="field"><label>Note (optional)</label><textarea className="input" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. customer wants delivery by the 20th" /></div>
       {err && <div className="hint" style={{ background: 'var(--red-light)', color: '#7a2318', marginBottom: 10 }}>{err}</div>}
       <div style={{ display: 'flex', gap: 8 }}><button type="button" className="btn btn-outline" style={{ flex: 1 }} onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" style={{ flex: 2 }} disabled={busy || !color}>Send request</button></div>
+        <button className="btn btn-primary" style={{ flex: 2 }} disabled={busy || !color}>{none ? 'Send to GM' : 'Send request'}</button></div>
     </form></div>)
 }
 
@@ -80,7 +82,7 @@ function PbaView() {
     <style>{CSS}</style>
     {msg && <div className="hint" style={{ marginBottom: 12, background: msg.ok ? '#e3f6ec' : 'var(--red-light)', color: msg.ok ? '#0f6b3a' : '#7a2318' }}>{msg.text}</div>}
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
-      <div className="muted-note">Models in stock{av.my_showrooms.length ? ` · your showroom: ${av.my_showrooms.join(', ')}` : ''}. You can request a model that is available.</div>
+      <div className="muted-note">Models in stock{av.my_showrooms.length ? ` · your showroom: ${av.my_showrooms.join(', ')}` : ''}. Request a model that is available. If it is not available, tap Notify GM.</div>
       <input className="input" style={{ maxWidth: 240 }} placeholder="Search a model" value={q} onChange={(e) => setQ(e.target.value)} />
     </div>
     {!list.length ? <Empty>{av.models.length ? 'No model matches your search.' : 'No bikes are in stock right now.'}</Empty> : (
@@ -90,7 +92,9 @@ function PbaView() {
           <div className="sr-n"><div style={{ background: '#D1FAE5', color: '#065F46' }}>At your showroom<b>{m.mine}</b></div>
             <div style={{ background: '#DBEAFE', color: '#1E3A8A' }}>Elsewhere<b>{m.elsewhere}</b></div></div>
           <div className="sr-c">{m.colors.map((c) => <span key={c.color}>{c.color} · {c.mine + c.elsewhere}</span>)}</div>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => { setMsg(null); setPick(m) }}>Request this model</button>
+          {m.mine + m.elsewhere === 0
+            ? <button type="button" className="btn btn-outline btn-sm" style={{ borderColor: '#ef4444', color: '#b91c1c', fontWeight: 600 }} onClick={() => { setMsg(null); setPick(m) }}>Not available · Notify GM ›</button>
+            : <button type="button" className="btn btn-primary btn-sm" onClick={() => { setMsg(null); setPick(m) }}>Request this model</button>}
         </div>))}</div>)}
     <div className="sr-h">My requests</div>
     {mine === null ? <Loading /> : !mine.length ? <Empty>You have not requested any bike yet.</Empty> : mine.map((r) => (
@@ -101,7 +105,7 @@ function PbaView() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Badge s={r.status} />
           {r.status === 'PENDING' && <button type="button" className="btn btn-outline btn-sm" onClick={() => cancel(r)}>Cancel</button>}</div>
       </div>))}
-    {pick && <RequestDialog model={pick} lead={lead} onClose={() => setPick(null)} onDone={() => { setPick(null); setMsg({ ok: true, text: 'Request sent. You will be told when it is handled.' }); load() }} />}
+    {pick && <RequestDialog model={pick} lead={lead} onClose={() => setPick(null)} onDone={() => { setPick(null); setMsg({ ok: true, text: pick && pick.mine + pick.elsewhere === 0 ? 'The GM has been told. You will be notified when it is handled.' : 'Request sent. You will be told when it is handled.' }); load() }} />}
   </>)
 }
 
@@ -146,13 +150,14 @@ function ManagerView() {
   const c = d?.counts || {}
   return (<>
     <style>{CSS}</style>
+    <div style={{ marginBottom: 10 }}><Link to="/stock" className="sk-link" style={{ color: '#2563EB', fontWeight: 600, fontSize: 13, textDecoration: 'none' }}>‹ Back to Stock</Link></div>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
       {[['PENDING', 'Pending'], ['ALLOCATED', 'Allocated'], ['ON_ORDER', 'On order'], ['REJECTED', 'Rejected'], ['ALL', 'All']].map(([k, l]) => (
         <button key={k} type="button" className={'sr-pill' + (tab === k ? ' on' : '')} onClick={() => setTab(k)}>{l}{k !== 'ALL' && c[k] ? ` (${c[k]})` : ''}</button>))}
     </div>
     {d === null ? <Loading /> : d === false ? <div className="hint">Could not load the requests.</div> : !d.requests.length ? <Empty>No requests here.</Empty> : d.requests.map((r) => (
       <div className="sr-r" key={r.id}>
-        <div><div className="t">{r.model}{r.color ? ` · ${r.color}` : ''}</div>
+        <div><div className="t">{r.model}{r.color ? ` · ${r.color}` : ''}{r.status === 'PENDING' && r.in_stock === false && <span style={{ marginLeft: 8, padding: '2px 9px', borderRadius: 99, background: '#FEE2E2', color: '#991B1B', fontSize: 11.5, fontWeight: 600 }}>Not in stock</span>}</div>
           <div className="s">{r.requested_by}{r.branch ? ` · ${r.branch}` : ''}{r.customer ? ` · for ${r.customer}` : ''} · {fmtDateTime(r.created_at)}
             {r.note ? <><br />“{r.note}”</> : null}
             {r.status !== 'PENDING' ? <><br />{r.decided_by ? `by ${r.decided_by}` : ''}{r.chassis_no ? ` · chassis ${r.chassis_no}` : ''}{r.decision_note ? ` · ${r.decision_note}` : ''}</> : null}</div></div>

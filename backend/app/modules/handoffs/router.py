@@ -57,6 +57,12 @@ def _lead_for(db: Session, user: AppUser, lead_id: int) -> Lead:
     return get_visible_lead(db, user, lead_id)
 
 
+@router.get("/leads/{lead_id}/sales-file", dependencies=[Depends(require_roles(*MANAGER_ROLES))])
+def get_sales_file(lead_id: int, user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Follow-ups, opportunity status, test rides, quotations and CRE feedback for one customer (Owner / GM / Admin)."""
+    return svc.sales_file(db, get_visible_lead(db, user, lead_id))
+
+
 @router.get("/leads/{lead_id}/handoffs", dependencies=[Depends(require_roles(*ALL_ROLES))])
 def get_panel(lead_id: int, user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
     lead = _lead_for(db, user, lead_id)

@@ -38,6 +38,8 @@ class VendorBill(Base):
     paid_mode = Column(String)
     paid_ref = Column(String)
     note = Column(Text)
+    model_name = Column(String)               # Stock Payables > Vehicles: the bike model this bill is for
+    qty = Column(Integer)                     # number of bikes / items on the bill
     created_by_user_id = Column(Integer, ForeignKey("app_user.user_id"))
     updated_by_user_id = Column(Integer, ForeignKey("app_user.user_id"))
     created_at = Column(DateTime, default=now_ist, nullable=False)
@@ -59,6 +61,30 @@ class Refund(Base):
     created_by_user_id = Column(Integer, ForeignKey("app_user.user_id"))
     updated_by_user_id = Column(Integer, ForeignKey("app_user.user_id"))
     created_at = Column(DateTime, default=now_ist, nullable=False)
+    updated_at = Column(DateTime, default=now_ist, onupdate=now_ist)
+
+
+class LedgerEntry(Base):
+    """The ledger-sheet details of ONE customer payment: Voucher type and Payment mode (as the accounts team writes them)."""
+    __tablename__ = "ledger_entry"
+    id = Column(Integer, primary_key=True)
+    payment_id = Column(Integer, ForeignKey("payment.payment_id"), unique=True, nullable=False)
+    voucher_type = Column(String)             # see service.VOUCHER_TYPES (empty = worked out automatically)
+    ledger_mode = Column(String)              # see service.LEDGER_MODES
+    updated_by_user_id = Column(Integer, ForeignKey("app_user.user_id"))
+    updated_at = Column(DateTime, default=now_ist, onupdate=now_ist)
+
+
+class LedgerBooking(Base):
+    """The ledger-sheet details of ONE booking that Accounts may correct: Insurance company, Chassis no., Engine no.
+    A field left empty falls back to what the insurance / invoice screens already hold."""
+    __tablename__ = "ledger_booking"
+    id = Column(Integer, primary_key=True)
+    lead_id = Column(Integer, ForeignKey("lead.lead_id"), unique=True, nullable=False)
+    insurance = Column(String)                # ACKO / BAGIC / NATIONAL / POLICYBAZAR
+    chassis_no = Column(String)
+    engine_no = Column(String)
+    updated_by_user_id = Column(Integer, ForeignKey("app_user.user_id"))
     updated_at = Column(DateTime, default=now_ist, onupdate=now_ist)
 
 

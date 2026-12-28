@@ -1,20 +1,45 @@
 """Accounts numbers. Customer money is read from the payment rows (never copied), so it always matches the PBA side."""
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.modules.accounts.models import AccountsPermission, PaymentRecon, Refund, VendorBill
+from app.modules.accounts.models import AccountsPermission, LedgerBooking, LedgerEntry, PaymentRecon, Refund, VendorBill
 from app.modules.leads.models import EnquiryStage as S, Lead
 from app.modules.leads.stages import sold_condition
 from app.modules.payments.models import Booking, Payment
 from app.modules.payments.service import money
 
 BILL_CATEGORIES = {"BIKE_PURCHASE": "Bike purchase (KTM)", "INSURANCE": "Insurance", "ACCESSORIES": "Accessories",
-                   "RTO": "RTO / registration", "RENT_UTILITY": "Rent & utilities", "SALARY": "Salary / incentive",
+                   "RTO": "RTO / registration", "HELMET": "Helmets", "PARKING_COVER": "Parking covers",
+                   "GLOVES": "Gloves", "JACKET": "Jackets", "RENT_UTILITY": "Rent & utilities", "SALARY": "Salary / incentive",
                    "OTHER": "Other"}
 PAY_MODES = ("CASH", "CHEQUE", "UPI", "BANK_TRANSFER", "CARD")
+
+# ---- Stock Payables cards: key -> (label, bill category) ----
+STOCK_CARDS = {"VEHICLES": ("Vehicles", "BIKE_PURCHASE"), "HELMETS": ("Helmets", "HELMET"), "PARKING_COVERS": ("Parking covers", "PARKING_COVER"),
+               "GLOVES": ("Gloves", "GLOVES"), "JACKETS": ("Jackets", "JACKET")}
+
+# ---- the customer ledger sheet's drop-down lists (exactly as the accounts team writes them) ----
+VOUCHER_TYPES = ["L & T Finance", "HDFC Bank", "Bajaj Finance", "IDFC Bank", "Full Payment", "Own Finance", "Part Payment"]
+LEDGER_MODES = ["UPI in BOI", "NEFT in BOI", "IMPS in BOI", "RTGS in BOI", "UPI in HDFC", "NEFT in HDFC", "IMPS in HDFC", "TRF in HDFC",
+                "Cheque Dept in HDFC", "Cash Dept in HDFC", "NEFT in NOMISA", "Adjusted", "Adjusted in HDFC IF"]
+# the PBA picks where the customer paid into; "Adjusted" entries are made by Accounts only
+PBA_LEDGER_MODES = [m for m in LEDGER_MODES if not m.lower().startswith("adjusted")]
+# insurance company: key (as the insurance screens store it) -> label in the ledger sheet
+INSURERS = {"ACKO": "Acko", "BAGIC": "Bajaj Finance", "POLICYBAZAR": "Policy Baazar", "NATIONAL": "National Insurance"}
+
+
+def auto_voucher(mode: str, finance_bank: str | None, fully_paid: bool) -> str:
+    """Voucher type when nobody has chosen one: a finance payment -> that lender; otherwise Full / Part payment."""
+    if mode == "FINANCE":
+        b = (finance_bank or "").lower()
+        for key, label in (("l&t", "L & T Finance"), ("l & t", "L & T Finance"), ("lt finance", "L & T Finance"), ("hdfc", "HDFC Bank"),
+                           ("bajaj", "Bajaj Finance"), ("idfc", "IDFC Bank")):
+            if key in b:
+                return label
+    return "Full Payment" if fully_paid else "Part Payment"
 
 
 def payables_totals(db: Session, branch_id=None) -> dict:
@@ -24,7 +49,9 @@ def payables_totals(db: Session, branch_id=None) -> dict:
         q = q.filter(VendorBill.branch_id == branch_id)
     pend = [b for b in q.filter(VendorBill.status == "PENDING").all()]
     paid = q.filter(VendorBill.status == "PAID").with_entities(func.coalesce(func.sum(VendorBill.amount), 0)).scalar()
+    week = [b for b in pend if b.due_date and today <= b.due_date <= today + timedelta(days=7)]
     return {"payables": float(sum(b.amount for b in pend)), "payables_count": len(pend),
+            "due_week": float(sum(b.amount for b in week)), "due_week_count": len(week),
             "overdue": float(sum(b.amount for b in pend if b.due_date and b.due_date < today)),
             "overdue_count": sum(1 for b in pend if b.due_date and b.due_date < today),
             "payables_paid": float(paid or 0)}
@@ -69,7 +96,7 @@ def all_totals(db: Session, branch_id=None) -> dict:
 
 # ---------- who may edit (configurable by the Owner / Admin) ----------
 # Everybody who can open Accounts can VIEW it. These are the actions that CHANGE something.
-ACTIONS = {"RECONCILE": "Mark / undo bank reconciliation", "BILLS": "Add and edit payable bills",
+ACTIONS = {"RECONCILE": "Mark / undo bank reconciliation", "LEDGER": "Edit ledger details (voucher type, payment mode, insurance, chassis, engine)", "BILLS": "Add and edit payable bills",
            "PAY_BILL": "Mark a bill as paid", "REFUND": "Set and process refunds"}
 CONFIGURABLE_ROLES = ("GM", "ADMIN")      # the Owner always keeps every permission
 

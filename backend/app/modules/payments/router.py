@@ -14,6 +14,8 @@ from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.modules.accounts import service as acc_svc
+from app.modules.accounts.models import LedgerEntry
 from app.core.deps import get_current_user, require_roles
 from app.modules.audit.service import record_changes
 from app.modules.documents import service as docs
@@ -41,9 +43,18 @@ def get_booking_summary(lead_id: int, user: AppUser = Depends(get_current_user),
 def add_payment(lead_id: int, body: PaymentCreate, user: AppUser = Depends(get_current_user),
                 db: Session = Depends(get_db)):
     lead = get_visible_lead(db, user, lead_id)
+    voucher = (body.voucher_type or "").strip() or None
+    ledger_mode = (body.ledger_mode or "").strip() or None
+    if not voucher:
+        raise HTTPException(400, "Choose the voucher type (how the customer is paying)")
+    if voucher not in acc_svc.VOUCHER_TYPES:
+        raise HTTPException(400, "Choose the voucher type from the list")
+    if ledger_mode and ledger_mode not in acc_svc.PBA_LEDGER_MODES:
+        raise HTTPException(400, "Choose where the payment was received from the list")
     pay = svc.add_payment(db, lead, user, amount=body.amount, mode=body.mode,
                           payment_date=body.payment_date, reference=body.reference,
                           finance_bank_name=body.finance_bank_name, remark=body.remark)
+    db.add(LedgerEntry(payment_id=pay.payment_id, voucher_type=voucher, ledger_mode=ledger_mode, updated_by_user_id=user.user_id))
     record_changes(db, entity_type="payment", entity_id=pay.payment_id,
                    before={"amount": None, "mode": None}, after=pay,
                    fields=("amount", "mode"), changed_by_user_id=user.user_id)

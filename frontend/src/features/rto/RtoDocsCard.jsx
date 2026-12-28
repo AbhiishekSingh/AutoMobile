@@ -33,14 +33,16 @@ export default function RtoDocsCard({ leadId, embedded = false, onChanged, refre
       if (onChanged) onChanged()
     } catch (e) { setMsg(e.response?.data?.detail || 'Upload failed.') } finally { setBusy('') }
   }
-  async function askCustomer() {
-    if (!(await confirmDialog({ title: 'Send on WhatsApp?', message: 'Send the RTO document request to the customer on WhatsApp?', confirmText: 'Send', tone: 'info' }))) return
-    setMsg(null)
-    try {
-      const r = await api.post(`/leads/${leadId}/whatsapp/rto-docs`)
-      setMsg(r.data.status === 'FAILED' ? `WhatsApp failed: ${r.data.error || 'see the WhatsApp log'}` : 'Document request sent to the customer on WhatsApp.')
-    } catch (e) { setMsg(e.response?.data?.detail || 'Could not send.') }
-  }
+  // HIDDEN FOR NOW (to be added later): ask the customer for the RTO documents on WhatsApp.
+  // Un-comment this function and the button below to bring the feature back.
+  // async function askCustomer() {
+  //   if (!(await confirmDialog({ title: 'Send on WhatsApp?', message: 'Send the RTO document request to the customer on WhatsApp?', confirmText: 'Send', tone: 'info' }))) return
+  //   setMsg(null)
+  //   try {
+  //     const r = await api.post(`/leads/${leadId}/whatsapp/rto-docs`)
+  //     setMsg(r.data.status === 'FAILED' ? `WhatsApp failed: ${r.data.error || 'see the WhatsApp log'}` : 'Document request sent to the customer on WhatsApp.')
+  //   } catch (e) { setMsg(e.response?.data?.detail || 'Could not send.') }
+  // }
   async function open(id, name) {
     try {
       const res = await api.get(`/documents/${id}/file`, { responseType: 'blob' })
@@ -54,7 +56,9 @@ export default function RtoDocsCard({ leadId, embedded = false, onChanged, refre
     <div className={embedded ? '' : 'card'}>
       <div className={embedded ? 'sub-header' : 'card-header'} style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
         <h3>RTO Documents <span className="muted-note">({done}/{d.checklist.length})</span></h3>
+        {/* HIDDEN FOR NOW (to be added later):
         {canEdit && <button type="button" className="btn btn-outline btn-sm" onClick={askCustomer}>Ask customer for documents (WhatsApp)</button>}
+        */}
         {d.status === 'COMPLETE' ? <span className="badge badge-green">All RTO documents ready</span> : <span className="badge badge-amber">{d.missing.length} pending</span>}
       </div>
       <div className="card-pad">

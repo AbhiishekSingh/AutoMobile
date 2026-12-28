@@ -39,6 +39,8 @@ from app.modules.payments.public_router import router as payments_public_router
 from app.modules.pricing.router import router as pricing_router
 from app.modules.stock_requests.router import router as stock_requests_router
 from app.modules.leads.service import sync_dropdown_lists
+from app.modules.reports.router import router as reports_router
+from app.modules.lead_reports.router import router as lead_reports_router
 
 app = FastAPI(title="S.K. Automobiles CRM — API")
 
@@ -68,6 +70,8 @@ app.include_router(vstock_router)
 app.include_router(targets_router)
 app.include_router(whatsapp_router)
 app.include_router(owner_router)
+app.include_router(reports_router)
+app.include_router(lead_reports_router)
 app.include_router(branch_setup_router)
 app.include_router(branch_login_router)
 app.include_router(delivery_public_router)

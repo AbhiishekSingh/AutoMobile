@@ -97,7 +97,12 @@ def summary(db, lead: Lead) -> dict:
     paid = sum((money(p.amount) for p in payments), Decimal("0.00"))
     outstanding = (cost - paid) if cost is not None else None
     q = booking.quotation if (booking and booking.quotation) else quotation
+    from app.modules.accounts import service as acc          # imported here: accounts.service itself imports this module
+    from app.modules.accounts.models import LedgerEntry
+    led = ({x.payment_id: x for x in db.query(LedgerEntry).filter(LedgerEntry.payment_id.in_([p.payment_id for p in payments]))}
+           if payments else {})
     return {
+        "voucher_types": acc.VOUCHER_TYPES, "ledger_modes": acc.PBA_LEDGER_MODES,
         "booking_no": booking.booking_no if booking else None,
         "quotation_no": q.quotation_no if q else None,
         "total_vehicle_cost": cost,
@@ -116,6 +121,8 @@ def summary(db, lead: Lead) -> dict:
             "payment_date": p.payment_date, "amount": money(p.amount), "mode": p.mode,
             "mode_label": MODE_LABELS.get(PaymentMode(p.mode), p.mode),
             "payment_type": p.payment_type, "reference": p.reference,
+            "voucher_type": led[p.payment_id].voucher_type if p.payment_id in led else None,
+            "ledger_mode": led[p.payment_id].ledger_mode if p.payment_id in led else None,
             "finance_bank_name": p.finance_bank_name, "remark": p.remark,
             "has_photo": bool(p.photo_stored_path), "recorded_at": p.created_at,
             "agreed_at": p.agreed_at, "has_agree_link": bool(p.agree_token),

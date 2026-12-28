@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.database import now_ist
 from app.modules.audit.models import AuditLog
 from app.modules.handoffs.models import AtwApproval, InsuranceCase, OwnerApproval, RtoCase
-from app.modules.leads.models import BikeModel, EnquiryStage as S, Lead, StageHistory
+from app.modules.leads.models import BikeModel, EnquiryStage as S, Lead, StageHistory, TestRide, TestRideStatus
 from app.modules.leads.stages import CANCELLABLE_STAGES, sold_condition
 from app.modules.owner import kpi as kpi_svc
 from app.modules.owner import service as svc
@@ -228,11 +228,56 @@ def _admin(db):
             "sync": {"open": open_fail, "last_at": last}, "activity": {"today": acts, "top_user": top[0] if top else None}}
 
 
+# ---------- test rides: how many were booked / done, and how many of them turned into a booking ----------
+def _test_rides(db: Session, start, end, branch_id=None):
+    """Test rides whose ride date (or, if none was set, the day it was created) falls in the period.
+
+    ratios:  ride_rate        leads enquired in the period that got a test ride  (enquiries -> test ride)
+             completion_rate  rides done / rides that are not cancelled          (did the rides actually happen)
+             conversion_rate  customers who completed a ride and then booked    (test ride -> booking)
+    """
+    s, e = svc._dt(start), svc._dt(end)
+    when = func.coalesce(TestRide.scheduled_at, TestRide.created_at)
+    base = db.query(TestRide).join(Lead, Lead.lead_id == TestRide.lead_id).filter(when >= s, when < e)
+    base = _b(base, branch_id)
+    st = dict(_b(db.query(TestRide.status, func.count(TestRide.id)).join(Lead, Lead.lead_id == TestRide.lead_id)
+                 .filter(when >= s, when < e), branch_id).group_by(TestRide.status).all())
+    cnt = {k.value: st.get(k, 0) for k in TestRideStatus}
+    total = sum(cnt.values())
+    live = total - cnt["CANCELLED"]
+
+    # by model: ride per row, stacked by status
+    rows = (_b(db.query(BikeModel.name, TestRide.status, func.count(TestRide.id))
+               .join(TestRide, TestRide.model_id == BikeModel.id).join(Lead, Lead.lead_id == TestRide.lead_id)
+               .filter(when >= s, when < e), branch_id).group_by(BikeModel.name, TestRide.status).all())
+    models = {}
+    for name, status, n in rows:
+        m = models.setdefault(name, {"model": name, "completed": 0, "booked": 0, "rescheduled": 0, "cancelled": 0})
+        m[status.value.lower()] += n
+    by_model = sorted(models.values(), key=lambda m: -(m["completed"] + m["booked"] + m["rescheduled"] + m["cancelled"]))[:8]
+
+    # leads with a completed ride in the period, and how many of them have a booking
+    done_leads = (_b(db.query(TestRide.lead_id).join(Lead, Lead.lead_id == TestRide.lead_id)
+                     .filter(when >= s, when < e, TestRide.status == TestRideStatus.COMPLETED), branch_id).distinct().subquery())
+    done_n = db.query(func.count()).select_from(done_leads).scalar() or 0
+    booked_n = (db.query(func.count(Booking.booking_id)).filter(Booking.lead_id.in_(db.query(done_leads.c.lead_id))).scalar() or 0)
+
+    enq = _b(db.query(func.count(Lead.lead_id)).filter(Lead.enquiry_at >= s, Lead.enquiry_at < e), branch_id).scalar() or 0
+    riders = _b(db.query(func.count(func.distinct(TestRide.lead_id))).join(Lead, Lead.lead_id == TestRide.lead_id)
+                .filter(Lead.enquiry_at >= s, Lead.enquiry_at < e), branch_id).scalar() or 0
+    pct = lambda a, b: round(a * 100 / b, 1) if b else None
+    return {"total": total, "completed": cnt["COMPLETED"], "booked": cnt["BOOKED"], "rescheduled": cnt["RESCHEDULED"],
+            "cancelled": cnt["CANCELLED"], "by_model": by_model,
+            "ride_rate": pct(riders, enq), "enquiries": enq, "riders": riders,
+            "completion_rate": pct(cnt["COMPLETED"], live),
+            "conversion_rate": pct(booked_n, done_n), "done_customers": done_n, "booked_after_ride": booked_n}
+
+
 # ---------- the whole home page ----------
 def home(db: Session, user, period: str, anchor: date, branch_id=None):
     role = user.role.value
     start, end, label = svc.window(period, anchor)
-    full = role in ("OWNER", "ADMIN")
+    full = role in ("OWNER", "ADMIN", "GM")          # same dashboard for all three; only approvals stay with Owner / Admin
     snap = svc.sales_snapshot(db, branch_id)
     cur = svc.period_counts(db, start, end, branch_id)
     tracker = _tracker(snap, cur)
@@ -244,12 +289,14 @@ def home(db: Session, user, period: str, anchor: date, branch_id=None):
            "tracker": tracker, "today": _safe("today", _today, db, branch_id),
            "cards": {"deal": _safe("deal", _deal, waiting), "rto": _safe("rto", _rto, db, snap, waiting, start, end, branch_id),
                      "atw": _safe("atw", _atw, db, start, end, branch_id),
+                     "test_rides": _safe("test_rides", _test_rides, db, start, end, branch_id),
                      "insurance": _safe("insurance", _insurance, db, snap, waiting, start, end, branch_id),
                      "pba": _safe("pba", _pba, db, cur), "cre": _safe("cre", _cre, db, cur, branch_id)}}
     if full:
         out["targets"] = _safe("targets", _targets, db, user, period, start, end, branch_id, tracker)
         out["sales_year"] = _safe("sales_year", _sales_year, db, anchor, branch_id)
-        out["approvals"] = _safe("approvals", _approvals, db, branch_id)
+        if role != "GM":
+            out["approvals"] = _safe("approvals", _approvals, db, branch_id)
         out["cards"]["stock"] = _safe("stock", _stock, db, start, end, branch_id)
         out["cards"]["accounts"] = _safe("accounts", _accounts, snap, cur)
         out["cards"]["kpi"] = _safe("kpi", _kpi, db, start, end, branch_id)

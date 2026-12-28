@@ -39,7 +39,8 @@ const Info = ({ children }) => {
   return (<><KV items={rows.map((r) => [r.props.k, r.props.v || '—'])} />{rest.length > 0 && <div style={{ marginBottom: 10 }}>{rest}</div>}</>)
 }
 
-export default function HandoffPanel({ leadId, onChanged }) {
+export default function HandoffPanel({ leadId, onChanged, parts, title }) {
+  const has = (k) => !parts || parts.includes(k)   // parts: show only these blocks (insurance / invoice / rto / approval / atw / delivery); default = all
   const { user } = useAuth()
   const role = user?.role
   const [p, setP] = useState(null)
@@ -136,7 +137,7 @@ export default function HandoffPanel({ leadId, onChanged }) {
   }
 
   if (p === null || p === false) return null
-  if (!p.insurance && !p.rto && !p.approval && !p.booking_no) return null   // nothing started yet
+  if (!p.insurance && !p.rto && !p.approval && !p.booking_no) return parts ? <div className="card"><div className="card-header"><h3>{title}</h3></div><div className="card-pad muted-note">Nothing recorded yet.</div></div> : null   // nothing started yet
 
   const note_ = msg && (<div className="hint" style={{ margin: '10px 0', ...(msg.type === 'error' ? { background: 'var(--red-light)', color: '#7a2318' } : {}) }}>{msg.text}</div>)
   const I = p.insurance, R = p.rto, A = p.approval, T = p.atw, D = p.delivery
@@ -170,13 +171,14 @@ export default function HandoffPanel({ leadId, onChanged }) {
 
   return (
     <div className="card">
-      <div className="card-header"><h3>Insurance, RTO &amp; Approvals</h3></div>
+      <div className="card-header"><h3>{title || 'Insurance, RTO & Approvals'}</h3></div>
       <div className="card-pad">
         {note_}
 
         {/* ---------- INSURANCE ---------- */}
+        {has('insurance') && (<>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <b>1. Insurance</b>{I && <span className={'badge ' + BADGE[I.status]}>{pretty(I.status)}</span>}
+          <b>{parts ? 'Insurance' : '1. Insurance'}</b>{I && <span className={'badge ' + BADGE[I.status]}>{pretty(I.status)}</span>}
         </div>
         {!I && <div className="muted-note" style={{ margin: '6px 0 14px' }}>Starts automatically when the Opportunity Status is BOOKING DONE.</div>}
         {I && I.status === 'COMPLETED' && (
@@ -185,10 +187,10 @@ export default function HandoffPanel({ leadId, onChanged }) {
               <Row k="Policy status" v={I.policy_status === 'CANCELLED' ? 'CANCELLED' : 'Active'} />
               {I.policy_status === 'CANCELLED' && <><Row k="Cancelled on" v={fmtDate(I.cancel_date)} /><Row k="Reason" v={I.cancel_remark} />
                 <Row k="Refund amount" v={I.refund_amount != null ? rupees(I.refund_amount) : null} /><Row k="Refund expected on" v={I.refund_expected_date ? fmtDate(I.refund_expected_date) : null} /></>}
-              <Row k="Valid" v={`${fmtDate(I.policy_start)} → ${fmtDate(I.policy_expiry)}`} /><Row k="Premium" v={rupees(I.premium)} />
-              <Row k="Nominee" v={`${I.nominee_name} (${I.nominee_age}), ${I.nominee_relation === 'Other' ? I.nominee_relation_other : I.nominee_relation}`} />
+              <Row k="Valid" v={I.policy_start && I.policy_expiry ? `${fmtDate(I.policy_start)} → ${fmtDate(I.policy_expiry)}` : null} /><Row k="Premium" v={rupees(I.premium)} />
+              <Row k="Nominee" v={I.nominee_name ? [`${I.nominee_name}${I.nominee_age ? ` (${I.nominee_age})` : ''}`, I.nominee_relation === 'Other' ? I.nominee_relation_other : I.nominee_relation].filter(Boolean).join(', ') : null} />
               <Row k="Hypothecation (HP)" v={I.hypothecation} />
-              <Row k="Done by" v={`${I.completed_by || ''} · ${fmtDateTime(I.completed_at)}`} />
+              <Row k="Done by" v={[I.completed_by, I.completed_at ? fmtDateTime(I.completed_at) : null].filter(Boolean).join(' · ')} />
               <div><button className="btn btn-outline btn-sm" onClick={openPolicy}>View insurance PDF</button></div></Info>
           </div>)}
         {I && I.status !== 'COMPLETED' && (canInsurance ? (
@@ -220,8 +222,10 @@ export default function HandoffPanel({ leadId, onChanged }) {
               <div className="muted-note" style={{ marginTop: 6 }}>Ask the customer for these. The insurance team only views them and uses them to prepare the policy.</div>
             </div>)
           : <div className="muted-note" style={{ margin: '6px 0 14px' }}>The insurance team is processing this booking.</div>))}
+        </>)}
 
         {/* ---------- INVOICE (kept inside the Insurance section) ---------- */}
+        {has('invoice') && (<>
         {(p.invoice || (isPba && (p.booking_no || I))) && (<>
           <hr style={{ border: 0, borderTop: '1px solid #eee', margin: '8px 0 14px' }} />
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -262,11 +266,13 @@ export default function HandoffPanel({ leadId, onChanged }) {
               <Row k="Bike delivery date" v={fmtDate(p.invoice.delivery_date)} />
               {p.invoice.has_file && <div><button className="btn btn-outline btn-sm" onClick={openInvoice}>View invoice copy</button></div>}</Info></div>)}
         </>)}
+        </>)}
 
         {/* ---------- RTO ---------- */}
+        {has('rto') && (<>
         <hr style={{ border: 0, borderTop: '1px solid #eee', margin: '8px 0 14px' }} />
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <b>2. RTO registration</b>{R && <span className={'badge ' + BADGE[R.status]}>{R.status_label}</span>}
+          <b>{parts ? 'RTO registration' : '2. RTO registration'}</b>{R && <span className={'badge ' + BADGE[R.status]}>{R.status_label}</span>}
         </div>
         {!R && <div className="muted-note" style={{ margin: '6px 0 14px' }}>Starts when the insurance policy is uploaded.</div>}
         {R && !canRto && (<div style={{ margin: '8px 0 14px' }}><Info><Row k="Registration type" v={R.registration_type_label} />{R.registration_type === 'CHOICE' && <Row k="Choice number" v={R.choice_number} />}
@@ -287,8 +293,10 @@ export default function HandoffPanel({ leadId, onChanged }) {
               status: rto.status, registration_type: rto.registration_type || null, choice_number: rto.choice_number || null, registration_no: rto.registration_no || null,
               registration_date: rto.registration_date || null, delivery_date: rto.delivery_date || null }), 'RTO details saved. The PBA has been notified of any new number or date.')}>Save RTO details</button></div>
           </Grid></div>)}
+        </>)}
 
         {/* ---------- OWNER APPROVAL ---------- */}
+        {has('approval') && (<>
         <hr style={{ border: 0, borderTop: '1px solid #eee', margin: '8px 0 14px' }} />
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <b>4. Owner approval</b>{A && <span className={'badge ' + BADGE[A.status]}>{pretty(A.status)}</span>}
@@ -314,8 +322,10 @@ export default function HandoffPanel({ leadId, onChanged }) {
               <div className="field" style={{ marginBottom: 0 }}><label>Note to Owner</label><input className="input" value={ask.note} onChange={(e) => setAsk({ ...ask, note: e.target.value })} /></div>
               <div><button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.post(`/leads/${leadId}/approval`, { items: ask.items, note: ask.note || null, delivery_date: ask.delivery_date || null }), 'Sent to the Owner for approval.')}>{A ? 'Send again' : 'Ask Owner to approve'}</button></div>
             </Grid></div>)}
+        </>)}
 
         {/* ---------- ATW ---------- */}
+        {has('atw') && (<>
         {(T.eligible || T.status) && (<>
           <hr style={{ border: 0, borderTop: '1px solid #eee', margin: '8px 0 14px' }} />
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -330,8 +340,10 @@ export default function HandoffPanel({ leadId, onChanged }) {
           {isPba && T.eligible && (!T.status || T.status === 'REJECTED') && (
             <button className="btn btn-outline" disabled={busy} style={{ marginTop: 6 }} onClick={() => run(() => api.post(`/leads/${leadId}/atw`), 'ATW sent to the Owner.')}>{T.status ? 'Request ATW again' : 'Request ATW approval'}</button>)}
         </>)}
+        </>)}
 
         {/* ---------- DELIVERY ---------- */}
+        {has('delivery') && (<>
         {p.delivery && (<>
           <hr style={{ border: 0, borderTop: '1px solid #eee', margin: '8px 0 14px' }} />
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -358,6 +370,7 @@ export default function HandoffPanel({ leadId, onChanged }) {
             {isPba && (<button className="btn btn-primary" disabled={busy || !D.can_generate}
               onClick={() => run(async () => { const r = await api.post(`/leads/${leadId}/delivery/generate`); await load(); return r }, 'Delivery receipt generated. The bike is marked delivered.')}>Generate receipt &amp; mark delivered</button>)}
           </div>)}
+        </>)}
         </>)}
       </div>
     </div>

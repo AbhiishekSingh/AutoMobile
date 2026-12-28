@@ -4,11 +4,13 @@
 // All numbers come from GET /owner/home (server decides what each role may see).
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import Layout from '../../components/Layout'
 import Pager from '../../components/Pager'
 import { Empty, Loading, fmtDateTime } from '../../components/ui'
 import api from '../../lib/api'
+import DrillModal from './DrillModal'
+import { LeadModal, LR_CSS } from '../leadreports/LeadReportsPage'
 
 const PERIODS = [['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly'], ['quarter', 'Quarterly'], ['year', 'Yearly']]
 const iso = (d) => d.toISOString().slice(0, 10)
@@ -61,6 +63,7 @@ const CSS = `
 .hd-tile .l{font-size:10.5px;font-weight:600;letter-spacing:.7px;text-transform:uppercase;opacity:.9;line-height:1.25}
 .hd-tile .ic{width:24px;height:24px;border-radius:50%;border:1px solid currentColor;opacity:.55;display:flex;align-items:center;justify-content:center;font-size:12px;flex-shrink:0}
 .hd-tile .n{font-size:34px;font-weight:600;letter-spacing:-.02em;line-height:1}
+.hd-ck{cursor:pointer}.hd-ck:hover{filter:brightness(.97);box-shadow:0 0 0 2px #93c5fd inset}.hd-big.hd-ck:hover,.hd-sub.hd-ck:hover{color:#2563eb;box-shadow:none;filter:none}
 .hd-today{flex:1 1 230px;min-width:0;display:flex;flex-direction:column}
 .hd-today .it{background:rgba(255,255,255,.52);border:1px solid rgba(255,255,255,.72);border-radius:14px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
 .hd-today .it small{font-size:11px;color:#475569;font-weight:500;line-height:1.2}
@@ -70,6 +73,7 @@ const CSS = `
 .hd-ap b{font-size:24px;font-weight:600;line-height:1.1}.hd-ap span{font-size:12px;font-weight:500;opacity:.9;line-height:1.3}
 .hd-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px;margin-bottom:14px}
 .hd-grid>div{display:flex;min-width:0}.hd-grid>div>.hd-card{flex:1}
+.hd-tts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}.hd-tt{border-radius:16px;padding:14px 16px;display:flex;gap:12px;align-items:center;min-width:0}.hd-tt{transition:transform .12s,box-shadow .12s}.hd-tt:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(15,23,42,.1)}.hd-tt .ic{width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.7);display:flex;align-items:center;justify-content:center;font-size:19px;flex:none}.hd-tt .l{font-size:11.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;opacity:.9}.hd-tt .n{font-size:26px;font-weight:700;line-height:1.15}.hd-tt .s{font-size:12px;opacity:.85;margin-top:2px}.hd-tp{height:6px;border-radius:6px;background:rgba(255,255,255,.65);overflow:hidden;margin-top:6px}.hd-tp i{display:block;height:100%;background:currentColor}@media(max-width:1100px){.hd-tts{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.hd-tts{grid-template-columns:1fr}}
 .hd-ch{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-bottom:14px}
 .hd-big{font-size:28px;font-weight:600;color:#0f172a;line-height:1.1}
 .hd-sub{font-size:12px;color:#64748b;margin-top:3px;min-height:16px}
@@ -107,6 +111,13 @@ const CSS = `
 .hd-mr .tr{height:6px;border-radius:99px;background:rgba(203,213,225,.65);margin-top:5px;overflow:hidden}
 .hd-mr .tr i{display:block;height:100%;border-radius:99px}
 .hd-mt .more{align-self:center;margin-top:6px}
+.hd-tr{display:grid;grid-template-columns:minmax(260px,5fr) minmax(300px,7fr);gap:14px;margin-bottom:14px}
+.hd-tr .rt{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.hd-tr .rt div{border-radius:14px;padding:9px 10px;text-align:center}
+.hd-tr .rt b{display:block;font-size:20px;font-weight:600;line-height:1.1}
+.hd-tr .rt span{display:block;font-size:10.5px;margin-top:3px;line-height:1.25}
+.hd-tr .rt small{display:block;font-size:10px;opacity:.75;margin-top:2px}
+@media(max-width:820px){.hd-tr{grid-template-columns:1fr}}
 .hd-fill{flex:1;min-height:200px;position:relative;width:100%}.hd-fill>div.in{position:absolute;inset:0}
 .hd-none{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;color:#94a3b8;font-size:12.5px;padding:8px}
 `
@@ -126,7 +137,7 @@ const IC = {
   'Activity log': ['M3 12h4l3-8 4 16 3-8h4', '#E2E8F0', '#334155'],
 }
 
-function Card({ title, tag, big, sub, rows = [], to, linkText = 'View all ↗', nav, bar }) {
+function Card({ title, tag, big, sub, rows = [], to, linkText = 'View all ↗', nav, bar, drill, subDrill, go }) {
   const ic = IC[title] || IC.Users
   const m = typeof big === 'string' ? big.match(/^(\S+) (pending|requests?)$/) : null
   return (
@@ -136,8 +147,8 @@ function Card({ title, tag, big, sub, rows = [], to, linkText = 'View all ↗', 
         <span className="hd-st"><span>{title}</span></span>
         {to && <button type="button" className="hd-link" onClick={() => nav(to)}>{linkText}</button>}
       </div>
-      <div className="hd-big">{m ? <>{m[1]}<em>{m[2]}</em></> : big}{tag && <span className={'hd-tag ' + tag[1]} style={{ marginLeft: 'auto', alignSelf: 'center' }}>{tag[0]}</span>}</div>
-      <div className="hd-sub">{sub}</div>
+      <div className={'hd-big' + (drill ? ' hd-ck' : '')} title={drill ? 'Click to see the customers' : undefined} onClick={drill ? () => go(drill) : undefined}>{m ? <>{m[1]}<em>{m[2]}</em></> : big}{tag && <span className={'hd-tag ' + tag[1]} style={{ marginLeft: 'auto', alignSelf: 'center' }}>{tag[0]}</span>}</div>
+      <div className={'hd-sub' + (subDrill ? ' hd-ck' : '')} title={subDrill ? 'Click to see the customers' : undefined} onClick={subDrill ? () => go(subDrill) : undefined}>{sub}</div>
       <div className="hd-bar" style={{ visibility: bar == null ? 'hidden' : 'visible' }}><i style={{ width: Math.max(0, Math.min(100, bar || 0)) + '%' }} /></div>
       {rows.length > 0 && <div className="hd-kv">{rows.map(([a, b]) => (<div className="r" key={a}><span title={a}>{a}</span><b title={String(b)}>{b}</b></div>))}</div>}
     </div>)
@@ -145,7 +156,7 @@ function Card({ title, tag, big, sub, rows = [], to, linkText = 'View all ↗', 
 
 // Model-wise targets as a ranked list: name, booked / target, progress bar and % pill
 const TONE = { g: ['#059669', '#D1FAE5', '#065F46'], a: ['#D97706', '#FEF3C7', '#78350F'], r: ['#F87171', '#FEE2E2', '#991B1B'], n: ['#CBD5E1', '#E2E8F0', '#475569'] }
-function ModelRows({ models, achieved, total, nav, max = 4 }) {
+function ModelRows({ models, achieved, total, nav, max = 4, go }) {
   const rows = [...models].sort((x, y) => (y.target || 0) - (x.target || 0) || (y.achieved || 0) - (x.achieved || 0))
   const overall = total ? Math.round((achieved || 0) * 100 / total) : null
   return (
@@ -156,7 +167,7 @@ function ModelRows({ models, achieved, total, nav, max = 4 }) {
         const pct = t ? Math.min(100, Math.round(a * 100 / t)) : null
         const tone = TONE[pct == null || a === 0 ? 'n' : pct >= 75 ? 'g' : pct >= 40 ? 'a' : 'r']
         return (
-          <div className="hd-mr" key={m.model}>
+          <div className="hd-mr hd-ck" key={m.model} title="Click to see the bookings of this model" onClick={() => go('booked', m.model)}>
             <div className="h">
               <span className="nm" title={m.model}>{m.model}</span>
               <span className="qt"><b>{n0(a)}</b> / {t ? n0(t) : '—'}</span>
@@ -176,8 +187,11 @@ export default function HomeDashboardPage() {
   const [branch, setBranch] = useState('')
   const [d, setD] = useState(null)
   const [tick, setTick] = useState(0)
+  const [qv, setQv] = useState(null)               // customer quick view (journey pop-up) opened from the list under the tracker
   const [drill, setDrill] = useState(null)         // 'open' | 'booked' | 'invoiced' | 'delivered'
   const [dd, setDd] = useState(null)
+  const [dm, setDm] = useState(null)             // customers behind a card / chart: { metric, model }
+  const go = (metric, model) => setDm({ metric, model })
   const [pg, setPg] = useState({ page: 1, size: 25 })
   useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 60000); return () => clearInterval(t) }, [])
   const params = useMemo(() => ({ period, on, ...(branch ? { branch_id: branch } : {}) }), [period, on, branch])
@@ -192,7 +206,7 @@ export default function HomeDashboardPage() {
   const TITLE = 'DASHBOARD'
   if (d === null) return <Layout title={TITLE}><Loading /></Layout>
   if (d === false) return <Layout title={TITLE}><div className="hint">Could not load the dashboard.</div></Layout>
-  const full = d.role === 'OWNER' || d.role === 'ADMIN'
+  const full = d.role === 'OWNER' || d.role === 'ADMIN' || d.role === 'GM'
   const isAdmin = d.role === 'ADMIN'
   const T = d.tracker || {}, C = d.cards || {}
   const branchName = branch ? d.branch_options.find((b) => String(b.id) === String(branch))?.name : 'All branches'
@@ -214,8 +228,8 @@ export default function HomeDashboardPage() {
       <div className="hd-card hd-today" style={{ flex: '1 1 230px' }}>
         <div className="hd-ct">Today's</div>
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-          <div className="it"><small>FOLLOW-UPS DUE</small><b>{n0(d.today?.followups_due)}</b></div>
-          <div className="it" style={{ marginBottom: 0 }}><small>QUOTATIONS SHARED</small><b style={{ color: '#2563EB' }}>{n0(d.today?.quotations_shared)}</b></div>
+          <div className="it hd-ck" onClick={() => go('followups')} title="Click to see the customers"><small>FOLLOW-UPS DUE</small><b>{n0(d.today?.followups_due)}</b></div>
+          <div className="it hd-ck" style={{ marginBottom: 0 }} onClick={() => go('quotes')} title="Click to see the customers"><small>QUOTATIONS SHARED</small><b style={{ color: '#2563EB' }}>{n0(d.today?.quotations_shared)}</b></div>
         </div>
       </div>
     </div>)
@@ -230,11 +244,11 @@ export default function HomeDashboardPage() {
       {dd === null ? <Loading /> : dd === false ? <div className="hint">Could not load the list.</div> : !drillRows.length ? <Empty>No customers.</Empty> : (<>
         <div className="table-wrap"><table className="data-table">
           <thead><tr><th>Customer</th><th>Enquiry</th><th>Branch</th><th>PBA</th><th>Detail</th><th /></tr></thead>
-          <tbody>{drillPage.map((r) => (<tr key={r.lead_id}>
+          <tbody>{drillPage.map((r) => (<tr key={r.lead_id} style={{ cursor: 'pointer' }} onClick={() => setQv(r.lead_id)}>
             <td className="cell-primary">{r.customer}<div className="muted-note">{r.phone}{r.model ? ' · ' + r.model : ''}</div></td>
             <td>{r.enquiry_no}</td><td>{(r.branch || '—').replace(/^\s*S\.?\s*K\.?\s*KTM\s*/i, '')}</td><td>{r.pba || '—'}</td>
             <td className="cell-muted">{r.detail}</td>
-            <td style={{ textAlign: 'right' }}><button type="button" className="btn btn-outline btn-sm" onClick={() => nav(`/handoff/${r.lead_id}`)}>Open</button></td>
+            <td style={{ textAlign: 'right' }}><button type="button" className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); setQv(r.lead_id) }}>Quick view ›</button></td>
           </tr>))}</tbody></table></div>
         <Pager page={pg.page} size={pg.size} total={drillRows.length} onPage={(p) => setPg({ ...pg, page: p })} onSize={(s) => setPg({ page: 1, size: s })} />
       </>)}
@@ -247,13 +261,39 @@ export default function HomeDashboardPage() {
   const sliceTotal = slices.reduce((a, [, v]) => a + (v || 0), 0)
   const yr = d.sales_year || []
   const hasYrTarget = yr.some((m) => m.target != null)
+  // ---- the four target tiles (same look as the Targets page) ----
+  const tgTiles = (() => {
+    if (!tg) return null
+    const a = new Date(on + 'T00:00:00Z'), t0 = new Date(today() + 'T00:00:00Z')
+    let st, en
+    if (period === 'month') { st = Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), 1); en = Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + 1, 1) }
+    else if (period === 'quarter') { const q = Math.floor(a.getUTCMonth() / 3) * 3; st = Date.UTC(a.getUTCFullYear(), q, 1); en = Date.UTC(a.getUTCFullYear(), q + 3, 1) }
+    else { st = Date.UTC(a.getUTCFullYear(), 0, 1); en = Date.UTC(a.getUTCFullYear() + 1, 0, 1) }
+    const DAY = 86400000, total = Math.round((en - st) / DAY)
+    const gone = Math.min(total, Math.max(0, Math.floor((t0.getTime() - st) / DAY) + 1))
+    const left = Math.max(0, total - gone), expected = Math.round(gone * 100 / total)
+    const T = tg.target_total, A = tg.achieved, todo = T ? Math.max(T - A, 0) : null
+    const label = period === 'month' ? 'this month' : period === 'quarter' ? 'this quarter' : 'this year'
+    const tile = (bg, fg, ic, l, n, sub, bar, to, metric) => (
+      <div className="hd-tt" role="link" tabIndex={0} title={metric ? 'Click to see the customers' : 'Open the Targets page'} style={{ background: bg, color: fg, cursor: 'pointer' }} onClick={() => (metric ? go(metric) : nav('/targets?tab=' + to))} onKeyDown={(e) => e.key === 'Enter' && (metric ? go(metric) : nav('/targets?tab=' + to))}><span className="ic">{ic}</span>
+        <div style={{ flex: 1, minWidth: 0 }}><div className="l">{l}</div><div className="n">{n}</div>
+          {bar != null && <div className="hd-tp"><i style={{ width: Math.min(100, bar) + '%' }} /></div>}<div className="s">{sub}</div></div></div>)
+    return (
+      <div className="hd-tts">
+        {tile('#DBEAFE', '#1E3A8A', '🎯', `Achieved ${label}`, <>{A} <span style={{ fontSize: 13, fontWeight: 500 }}>{T ? `of ${T} target` : 'bookings'}</span></>, T ? `${tg.pct}% achieved` : 'No targets set yet', T ? tg.pct : null, 'showroom', 'booked')}
+        {tile('#D1FAE5', '#065F46', '📈', 'Achievement', T ? tg.pct + '%' : '—', `Expected by today: ${expected}%`, null, 'showroom', 'booked')}
+        {tile('#EDE9FE', '#4C1D95', '📅', 'Days left', left, T && left ? `~${Math.ceil(todo / left)} bookings a day to hit target` : T ? 'Period is over' : 'Set targets to see the daily pace', null, 'pba')}
+        {tile('#FEF3C7', '#78350F', '🏍️', 'Still to book', todo == null ? '—' : todo, 'Click to see who is behind', null, 'pba')}
+      </div>)
+  })()
   const charts = full && (
+    <>
     <div className="hd-ch">
       <div className="hd-card">
         <div className="hd-ct"><span>Target Tracker - Model Wise</span><button type="button" className="hd-link" onClick={() => nav('/targets')}>Targets ↗</button></div><div className="hd-panel" style={{ justifyContent: 'flex-start' }}>
         {!tg ? <div className="hd-none">Targets are monthly - choose Monthly, Quarterly or Yearly.</div>
           : !tg.models.length ? <div className="hd-none">No bookings or targets in this period.</div> : (<>
-            <ModelRows models={tg.models} achieved={tg.achieved} total={tg.target_total} nav={nav} />
+            <ModelRows models={tg.models} achieved={tg.achieved} total={tg.target_total} nav={nav} go={go} />
             {noTarget && <div className="muted-note" style={{ textAlign: 'center' }}>No targets are set for this period. <button type="button" className="hd-link" onClick={() => nav('/targets')}>Set targets ↗</button></div>}
           </>)}
         </div>
@@ -262,15 +302,15 @@ export default function HomeDashboardPage() {
         <div className="hd-ct">Total Sales of Vehicles</div>
         {!tg ? <div className="hd-panel"><div className="hd-none">Choose Monthly, Quarterly or Yearly.</div></div> : (<>
           <div className="hd-pills">
-            <span style={{ background: '#D1FAE5', color: '#065F46' }}>Achieved {tg.achieved}</span>
+            <span className="hd-ck" onClick={() => go('booked')} style={{ background: '#D1FAE5', color: '#065F46' }}>Achieved {tg.achieved}</span>
             <span style={{ background: '#DBEAFE', color: '#1E3A8A' }}>To be achieved {tg.to_achieve == null ? '—' : tg.to_achieve}</span>
-            <span style={{ background: '#FEE2E2', color: '#991B1B' }}>Cancelled {tg.cancelled}</span>
+            <span className="hd-ck" onClick={() => go('cancelled')} style={{ background: '#FEE2E2', color: '#991B1B' }}>Cancelled {tg.cancelled}</span>
           </div>
           <div className="hd-panel">
             {sliceTotal > 0 ? (
               <div className="hd-fill">
                 <div className="in"><ResponsiveContainer width="100%" height="100%">
-                  <PieChart><Pie data={slices.map(([name, value]) => ({ name, value }))} dataKey="value" innerRadius="58%" outerRadius="86%" paddingAngle={1} stroke="none">
+                  <PieChart><Pie data={slices.map(([name, value]) => ({ name, value }))} dataKey="value" innerRadius="58%" outerRadius="86%" paddingAngle={1} stroke="none" style={{ cursor: 'pointer' }} onClick={(s) => (s.name === 'Achieved' ? go('booked') : s.name === 'Cancelled' ? go('cancelled') : nav('/targets?tab=pba'))}>
                     {slices.map(([name, , color]) => <Cell key={name} fill={color} />)}</Pie><Tooltip /></PieChart>
                 </ResponsiveContainer></div>
                 <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
@@ -297,6 +337,56 @@ export default function HomeDashboardPage() {
           </ResponsiveContainer></div></div>) : <div className="hd-none">No data yet.</div>}
         </div>
       </div>
+    </div>
+    </>)
+
+  // ---- test ride analysis (Owner, GM and Admin) ----
+  const TR = C.test_rides
+  const trSlices = TR ? [['Completed', TR.completed, '#059669'], ['Booked', TR.booked, '#2563EB'], ['Rescheduled', TR.rescheduled, '#F59E0B'], ['Cancelled', TR.cancelled, '#ef4444']] : []
+  const pc = (v) => (v == null ? '—' : v + '%')
+  const testRides = TR && (
+    <div className="hd-tr">
+      <div className="hd-card">
+        <div className="hd-ct"><span>Test Ride Analysis<small style={{ marginLeft: 6, fontWeight: 400, color: '#94a3b8' }}>· {TR.total} in this period</small></span>
+          <button type="button" className="hd-link" onClick={() => nav('/lead-reports')}>CRE reports ↗</button></div>
+        <div className="rt">
+          {[[pc(TR.ride_rate), 'Enquiry → test ride', `${n0(TR.riders)} of ${n0(TR.enquiries)} enquiries`, '#E0F2FE', '#075985', 'tr_riders'],
+            [pc(TR.completion_rate), 'Rides completed', `${n0(TR.completed)} of ${n0(TR.total - TR.cancelled)} not cancelled`, '#D1FAE5', '#065F46', 'tr_completed'],
+            [pc(TR.conversion_rate), 'Test ride → booking', `${n0(TR.booked_after_ride)} of ${n0(TR.done_customers)} riders`, '#EDE9FE', '#4C1D95', 'tr_converted']].map(([v, l, sub, bg, fg, mt]) => (
+            <div key={l} className="hd-ck" title="Click to see the customers" onClick={() => go(mt)} style={{ background: bg, color: fg }}><b>{v}</b><span>{l}</span><small>{sub}</small></div>))}
+        </div>
+        <div className="hd-panel">
+          {TR.total > 0 ? (<>
+            <div className="hd-fill"><div className="in"><ResponsiveContainer width="100%" height="100%">
+              <PieChart><Pie data={trSlices.map(([name, value]) => ({ name, value }))} dataKey="value" innerRadius="58%" outerRadius="86%" paddingAngle={1} stroke="none" style={{ cursor: 'pointer' }} onClick={(s) => go('tr_' + s.name.toLowerCase())}>
+                {trSlices.map(([name, , color]) => <Cell key={name} fill={color} />)}</Pie><Tooltip /></PieChart>
+            </ResponsiveContainer></div>
+              <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
+                <b style={{ fontSize: 22, color: '#0f172a' }}>{TR.total}</b><span className="muted-note">Test rides</span></div></div>
+            <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap', fontSize: 11.5, color: '#475569', marginTop: 4 }}>
+              {trSlices.map(([name, v, color]) => <span key={name} className="hd-ck" onClick={() => go('tr_' + name.toLowerCase())}><i style={{ display: 'inline-block', width: 9, height: 9, borderRadius: '50%', background: color, marginRight: 5 }} />{name} ({v})</span>)}</div>
+          </>) : <div className="hd-none">No test rides in this period.</div>}
+        </div>
+      </div>
+      <div className="hd-card">
+        <div className="hd-ct"><span>Test Rides by Model<small style={{ marginLeft: 6, fontWeight: 400, color: '#94a3b8' }}>· top {TR.by_model.length || 0}</small></span></div>
+        <div className="hd-panel">
+          {TR.by_model.length ? (
+            <div className="hd-fill" style={{ minHeight: 260 }}><div className="in"><ResponsiveContainer width="100%" height="100%">
+              <BarChart data={TR.by_model} layout="vertical" margin={{ top: 4, right: 14, left: 4, bottom: 0 }}>
+                <CartesianGrid stroke="#eef1f6" horizontal={false} />
+                <XAxis type="number" allowDecimals={false} tick={{ fontSize: 10.5, fill: '#94a3b8' }} />
+                <YAxis type="category" dataKey="model" width={96} tick={{ fontSize: 11, fill: '#475569' }} interval={0} />
+                <Tooltip cursor={{ fill: 'rgba(148,163,184,.12)' }} />
+                <Legend iconType="circle" wrapperStyle={{ fontSize: 11 }} />
+                <Bar dataKey="completed" style={{ cursor: 'pointer' }} onClick={(b) => go('tr_completed', b.model || (b.payload && b.payload.model))} name="Completed" stackId="a" fill="#059669" />
+                <Bar dataKey="booked" style={{ cursor: 'pointer' }} onClick={(b) => go('tr_booked', b.model || (b.payload && b.payload.model))} name="Booked" stackId="a" fill="#2563EB" />
+                <Bar dataKey="rescheduled" style={{ cursor: 'pointer' }} onClick={(b) => go('tr_rescheduled', b.model || (b.payload && b.payload.model))} name="Rescheduled" stackId="a" fill="#F59E0B" />
+                <Bar dataKey="cancelled" style={{ cursor: 'pointer' }} onClick={(b) => go('tr_cancelled', b.model || (b.payload && b.payload.model))} name="Cancelled" stackId="a" fill="#ef4444" radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer></div></div>) : <div className="hd-none">No test rides in this period.</div>}
+        </div>
+      </div>
     </div>)
 
   // ---- approvals strip (Owner approves; Admin only views) ----
@@ -321,23 +411,20 @@ export default function HomeDashboardPage() {
   if (full) {
     add('stock', S && <Card nav={nav} title="Stock" big={n0(S.bikes)} sub="Bikes in stock" to="/stock" bar={S.bikes ? (S.warehouse / S.bikes) * 100 : 0}
       rows={[['Warehouse', n0(S.warehouse)], ['Showrooms', n0(S.showrooms)], ['Accessories out of stock', `${S.accessories_out} of ${S.accessory_items}`]]} />)
-    add('accounts', AC && <Card nav={nav} title="Accounts" big={lakh(AC.collected)} sub="Collected in this period" to="/accounts"
+    add('accounts', AC && <Card nav={nav} title="Accounts" big={lakh(AC.collected)} sub="Collected in this period" to="/accounts" go={go} drill="acc_dues" subDrill="acc_collected"
       rows={[['Outstanding', lakh(AC.outstanding)], ['Bookings with dues', n0(AC.with_dues)]]} />)
   }
-  add('deal', DL && <Card nav={nav} title="Deal workflow" tag={DL.stuck ? ['watch', 'hd-amb'] : null} big={n0(DL.stuck)} sub="Files stuck over 72 hours" to="/workflow"
-    rows={[['Files in the workflow', n0(DL.in_workflow)], ['Longest wait', dur(DL.longest_hours)], ['Waiting at', DL.longest_step || '—']]} />)
-  if (full) add('kpi', KP && <Card nav={nav} title="KPI view" big={KP.booked_pct == null ? '—' : KP.booked_pct + '%'} sub="Of enquiries got booked" to="/owner/kpi"
+  if (full) add('kpi', KP && <Card nav={nav} title="KPI view" big={KP.booked_pct == null ? '—' : KP.booked_pct + '%'} sub="Of enquiries got booked" to="/owner/kpi" go={go} drill="enquiries"
     rows={[['Enquiries', n0(KP.enquiries)], ['Booked', n0(KP.booked)], ['Delivered', n0(KP.delivered)]]} />)
-  add('insurance', IN && <Card nav={nav} title="Insurance" big={`${n0(IN.pending)} pending`} sub={`${n0(IN.completed)} completed in this period`} to="/insurance"
+  add('insurance', IN && <Card nav={nav} title="Insurance" big={`${n0(IN.pending)} pending`} sub={`${n0(IN.completed)} completed in this period`} to="/insurance" go={go} drill="ins_pending" subDrill="ins_done"
     rows={[['Waiting longest', dur(IN.longest_hours)], ['Policies expiring in 30 days', n0(IN.expiring)]]} />)
-  add('rto', RT && <Card nav={nav} title="RTO" big={`${n0(RT.pending)} pending`} sub={`${n0(RT.registered)} registered in this period`} to="/gm/rto"
+  add('rto', RT && <Card nav={nav} title="RTO" big={`${n0(RT.pending)} pending`} sub={`${n0(RT.registered)} registered in this period`} to="/gm/rto" go={go} drill="rto_pending" subDrill="rto_done"
     rows={[['Waiting longest', dur(RT.longest_hours)]]} />)
-  add('atw', AT && <Card nav={nav} title="ATW" big={`${n0(AT.pending)} request${AT.pending === 1 ? '' : 's'}`} sub={`${n0(AT.approved)} approved in this period`} to="/gm/atw"
+  add('atw', AT && <Card nav={nav} title="ATW" big={`${n0(AT.pending)} request${AT.pending === 1 ? '' : 's'}`} sub={`${n0(AT.approved)} approved in this period`} to="/gm/atw" go={go} drill="atw_pending" subDrill="atw_approved"
     rows={[['Waiting for the Owner', n0(AT.pending)]]} />)
-  add('pba', PB && <Card nav={nav} title="PBA Reports" big={PB.conversion_pct == null ? '—' : PB.conversion_pct + '%'} sub="Enquiry to booking" to="/gm/pba-reports"
-    rows={[['Top PBA', PB.top_name ? `${PB.top_name} (${PB.top_bookings})` : '—'], ['Active PBAs', n0(PB.active_pbas)]]} />)
-  add('cre', CR && <Card nav={nav} title="CRE Reports" big={n0(CR.test_rides_done)} sub="Test rides completed" to="/gm/cre-reports"
-    rows={[['Test rides booked', n0(CR.test_rides)], ['Delivered, final review due', n0(CR.reviews_due)]]} />)
+  add('pba', (PB || CR) && <Card nav={nav} title="Lead Reports" big={PB && PB.conversion_pct != null ? PB.conversion_pct + '%' : '—'} sub="Enquiry to booking" to="/lead-reports"
+    rows={[['Top PBA', PB && PB.top_name ? `${PB.top_name} (${PB.top_bookings})` : '—'], ['Test rides completed', n0(CR && CR.test_rides_done)], ['Delivered, final review due', n0(CR && CR.reviews_due)]]} />)
+  add('cre', null)
 
   const AD = d.admin
   const adminCards = isAdmin && AD && (
@@ -368,12 +455,16 @@ export default function HomeDashboardPage() {
         <div className="hd-live"><i />Auto-updates every minute</div>
       </div>
 
+      {full && tgTiles}
       {tracker}
       {drillPanel}
       {charts}
+      {testRides}
       {approvals}
       <div className="hd-grid">{cards}</div>
       {adminCards}
+      {qv && <div className="lr"><style>{LR_CSS}</style><LeadModal id={qv} onClose={() => setQv(null)} /></div>}
+      {dm && <DrillModal drill={dm} params={params} onClose={() => setDm(null)} />}
       </div>
     </Layout>)
 }

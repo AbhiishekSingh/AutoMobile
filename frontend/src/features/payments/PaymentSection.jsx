@@ -25,7 +25,7 @@ const STATUS = {
   PAID:           { cls: 'badge-green', label: 'Paid' },
 }
 const EMPTY_FORM = () => ({ amount: '', payment_date: todayIST(), mode: 'CASH', reference: '',
-                            finance_bank_name: '', remark: '' })
+                            finance_bank_name: '', remark: '', voucher_type: '', ledger_mode: '' })
 
 const Tile = ({ label, value, accent }) => (
   <div className="kpi-card" style={{ flex: '1 1 150px' }}>
@@ -76,6 +76,17 @@ export default function PaymentSection({ leadId, opportunityStatus, onChanged })
 
   const mode = sum.modes.find((m) => m.value === form.mode)
   const setF = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+  // Voucher type starts as a sensible guess (finance bank -> that lender, else Full / Part payment); the PBA can change it
+  const LENDERS = [['l&t', 'L & T Finance'], ['l & t', 'L & T Finance'], ['hdfc', 'HDFC Bank'], ['bajaj', 'Bajaj Finance'], ['idfc', 'IDFC Bank']]
+  const guessVoucher = () => {
+    if (form.mode === 'FINANCE') {
+      const b = (form.finance_bank_name || sum?.finance?.finance_bank_name || '').toLowerCase()
+      const hit = LENDERS.find(([k]) => b.includes(k)); if (hit) return hit[1]
+    }
+    const amt = Number(form.amount)
+    return sum?.outstanding != null && amt > 0 && amt >= Number(sum.outstanding) ? 'Full Payment' : 'Part Payment'
+  }
+  const voucher = form.voucher_type || guessVoucher()
   const st = STATUS[sum.payment_status] || STATUS.PENDING
 
   function pickPhoto(e) {
@@ -107,6 +118,7 @@ export default function PaymentSection({ leadId, opportunityStatus, onChanged })
         reference: form.reference.trim() || null,
         finance_bank_name: form.finance_bank_name.trim() || null,
         remark: form.remark.trim() || null,
+        voucher_type: voucher, ledger_mode: form.ledger_mode || null,
       })
       let text = 'Payment saved.'
       let type = 'ok'
@@ -235,6 +247,13 @@ export default function PaymentSection({ leadId, opportunityStatus, onChanged })
               <select className="input" value={form.mode} onChange={setF('mode')}>
                 {sum.modes.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
               </select></div>
+            <div className="field" style={{ marginBottom: 0 }}><label>Voucher type *</label>
+              <select className="input" value={voucher} onChange={setF('voucher_type')}>
+                {(sum.voucher_types || []).map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
+            <div className="field" style={{ marginBottom: 0 }}><label>Received in (bank account)</label>
+              <select className="input" value={form.ledger_mode} onChange={setF('ledger_mode')}>
+                <option value="">Not sure - Accounts will fill</option>
+                {(sum.ledger_modes || []).map((v) => <option key={v} value={v}>{v}</option>)}</select></div>
             {mode?.needs_reference && (
               <div className="field" style={{ marginBottom: 0 }}><label>{form.mode === 'CHEQUE' ? 'Cheque no. *' : 'UTR / transaction no. *'}</label>
                 <input className="input" value={form.reference} onChange={setF('reference')} maxLength={60} /></div>
@@ -287,13 +306,14 @@ export default function PaymentSection({ leadId, opportunityStatus, onChanged })
       <input ref={attachRef} type="file" accept=".pdf,.jpg,.jpeg,.png" style={{ display: 'none' }} onChange={attachPhoto} />
       <div className="table-wrap">
         <table className="data-table">
-          <thead><tr><th>Receipt No</th><th>Date</th><th>Mode</th><th>Reference / Bank</th><th>Amount</th><th>Recorded by</th><th>Photo</th><th>Receipt</th><th>Customer I AGREE</th></tr></thead>
+          <thead><tr><th>Receipt No</th><th>Date</th><th>Mode</th><th>Voucher / Received in</th><th>Reference / Bank</th><th>Amount</th><th>Recorded by</th><th>Photo</th><th>Receipt</th><th>Customer I AGREE</th></tr></thead>
           <tbody>
             {sum.payments.map((p) => (
               <tr key={p.payment_id}>
                 <td className="cell-primary">{p.receipt_no}{p.remark ? <div className="muted-note">{p.remark}</div> : null}</td>
                 <td className="cell-muted">{fmtDate(p.payment_date)}</td>
                 <td>{p.mode_label}</td>
+                <td>{p.voucher_type || '—'}{p.ledger_mode ? <div className="muted-note">{p.ledger_mode}</div> : null}</td>
                 <td>{[p.reference, p.finance_bank_name].filter(Boolean).join(' · ') || '—'}</td>
                 <td><b>{rupees(p.amount)}</b></td>
                 <td>{p.recorded_by || '—'}</td>

@@ -23,10 +23,11 @@ class StockUnit(Base):
     color = Column(String, nullable=False, default="")
     branch_id = Column(Integer, ForeignKey("branch.branch_id"), index=True)   # NULL = warehouse
     status = Column(String, nullable=False, default="IN_STOCK", index=True)
+    supplier = Column(String)                    # who the bike was bought from, e.g. KTM India
     supplier_invoice_no = Column(String)
     supplier_invoice_date = Column(Date)
     received_on = Column(Date)                   # creation date in the supplier report
-    cost = Column(Numeric(12, 2))                # buying price from the supplier - stored only, hidden from every screen for now
+    cost = Column(Numeric(12, 2))                # buying price from the supplier - shown to Owner / GM / Admin only (Stock page preview)
     ndp = Column(Numeric(12, 2))                 # showroom selling price - to be filled later
     lead_id = Column(Integer, ForeignKey("lead.lead_id"))   # the customer it was sold to (set when the invoice chassis matches)
     sold_at = Column(DateTime)

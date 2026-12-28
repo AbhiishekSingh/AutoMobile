@@ -363,6 +363,7 @@ export default function CustomerDetailPage() {
   if (!lead) return <Layout title="Customer Details"><Loading /></Layout>
 
   const ed = (s) => editing === s
+  const mgr = ['OWNER', 'GM', 'ADMIN'].includes(user?.role)   // the Owner / GM / Admin see invoice, insurance and RTO only (no approval workflow)
   // Opportunity Status + Disposition dropdowns only offer their approved
   // lists. If this lead still carries an old value (e.g. imported "Open" or
   // "Call Later"), add it as an extra "(old)" option so the field doesn't look
@@ -388,7 +389,7 @@ export default function CustomerDetailPage() {
             back={{ label: 'Back to Leads', onClick: () => nav('/leads') }}>
 
       {lead.view_only && <div className="hint" style={{ marginBottom: 14, background: '#fff4d6', color: '#7a5a00' }}>View only. This customer belongs to {lead.salesperson_name || 'another PBA'}. You can look but not change anything.</div>}
-      {user?.role !== 'PBA' && <JourneyBar leadId={lead.lead_id} cards />}   {/* hidden for the PBA for now (confusing); to be added back later */}
+      {user?.role !== 'PBA' && !mgr && <JourneyBar leadId={lead.lead_id} cards />}   {/* hidden for the PBA for now (confusing); to be added back later */}
       {!lead.view_only && user?.role !== 'PBA' && <AssignmentCard lead={lead} onChanged={load} />}
       {['DELIVERED', 'CLOSED'].includes(lead.enquiry_stage) && <FinalReviewCard leadId={lead.lead_id} onChanged={load} />}
 
@@ -398,7 +399,7 @@ export default function CustomerDetailPage() {
         { key: 'testrides', label: 'Test rides', count: lead.test_rides.length },
         { key: 'quotations', label: 'Quotations', count: quotations?.length ?? 0 },
         { key: 'booking', label: 'Booking & Payment' },
-        { key: 'approvals', label: 'Approvals & Delivery' },
+        { key: 'approvals', label: mgr ? 'Invoice, Insurance & RTO' : 'Approvals & Delivery' },
         { key: 'documents', label: 'Documents' },
         { key: 'history', label: 'History' },
       ]}>
@@ -808,8 +809,8 @@ export default function CustomerDetailPage() {
         </Tab>
         <Tab k="approvals">
       {/* INSURANCE → RTO → OWNER APPROVAL → ATW */}
-      <OwnerFlowCard leadId={lead.lead_id} onChanged={() => { load(); loadStageHistory() }} />
-      <HandoffPanel leadId={lead.lead_id} onChanged={() => { load(); loadStageHistory() }} />
+      {!mgr && <OwnerFlowCard leadId={lead.lead_id} onChanged={() => { load(); loadStageHistory() }} />}
+      <HandoffPanel leadId={lead.lead_id} onChanged={() => { load(); loadStageHistory() }} {...(mgr ? { parts: ['invoice', 'insurance', 'rto'], title: 'Invoice, Insurance & RTO' } : {})} />
 
         </Tab>
         <Tab k="documents">

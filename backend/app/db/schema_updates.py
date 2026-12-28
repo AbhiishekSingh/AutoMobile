@@ -84,21 +84,20 @@ def apply_schema_updates(engine) -> None:
     from app.modules.handoffs.models import (AtwApproval, DeliveryRecord, InsuranceCase, InsurancePolicyHistory,
                                              InvoiceDetail, OwnerApproval, RtoCase)
     from app.modules.payments.models import Booking, Payment
-    from app.modules.stock.models import StockItem, StockMovement
+    from app.modules.stock.models import StockItem, StockMovement, StockProductImage
     from app.modules.vstock.models import StockUnit, StockUnitEvent
     from app.modules.targets.models import SalesTarget
     from app.modules.whatsapp.models import DealerLink, WhatsappMessage
     from app.modules.users.models import Department, UserBranch
-    from app.modules.accounts.models import AccountsPermission, PaymentRecon, Refund, VendorBill
+    from app.modules.accounts.models import AccountsPermission, LedgerBooking, LedgerEntry, PaymentRecon, Refund, VendorBill
     from app.modules.final_review.models import FinalReview
     from app.modules.rto_docs.models import RtoDocProfile
     from app.modules.sync_log.models import SyncFailure
     from app.modules.owner_flow.models import OwnerStageApproval
-    from app.modules.pricing.models import PriceMaster
-    from app.modules.stock_requests.models import StockRequest
 
     with engine.begin() as conn:
         conn.execute(text("ALTER TABLE lead ADD COLUMN IF NOT EXISTS branch_code VARCHAR"))
+        conn.execute(text("ALTER TABLE stock_unit ADD COLUMN IF NOT EXISTS supplier VARCHAR"))
         conn.execute(text("ALTER TABLE stock_item ADD COLUMN IF NOT EXISTS sub_type VARCHAR NOT NULL DEFAULT ''"))
         conn.execute(text("ALTER TABLE stock_item ADD COLUMN IF NOT EXISTS price INTEGER"))
         conn.execute(text("ALTER TABLE stock_item ADD COLUMN IF NOT EXISTS details TEXT"))
@@ -132,7 +131,7 @@ def apply_schema_updates(engine) -> None:
                          ("callback_remind_at", "TIMESTAMP"), ("callback_notified", "BOOLEAN DEFAULT FALSE")):
             conn.execute(text(f"ALTER TABLE lead ADD COLUMN IF NOT EXISTS {col} {typ}"))
         # checkfirst=True (the default): does nothing if the table exists
-        Base.metadata.create_all(bind=conn, tables=[Department.__table__, UserBranch.__table__, PaymentRecon.__table__, AccountsPermission.__table__, VendorBill.__table__, Refund.__table__, FinalReview.__table__, RtoDocProfile.__table__, SyncFailure.__table__, OwnerStageApproval.__table__,
+        Base.metadata.create_all(bind=conn, tables=[Department.__table__, UserBranch.__table__, PaymentRecon.__table__, AccountsPermission.__table__, VendorBill.__table__, Refund.__table__, LedgerEntry.__table__, LedgerBooking.__table__, FinalReview.__table__, RtoDocProfile.__table__, SyncFailure.__table__, OwnerStageApproval.__table__,
                                                     CustomerDetailHistory.__table__,
                                                     CustomerDocument.__table__,
                                                     StageHistory.__table__,
@@ -142,9 +141,10 @@ def apply_schema_updates(engine) -> None:
                                                     InsuranceCase.__table__, InsurancePolicyHistory.__table__, RtoCase.__table__,
                                                     OwnerApproval.__table__, AtwApproval.__table__,
                                                     InvoiceDetail.__table__, DeliveryRecord.__table__,
-                                                    StockItem.__table__, StockMovement.__table__, StockUnit.__table__, StockUnitEvent.__table__,
-                                                    SalesTarget.__table__, WhatsappMessage.__table__, DealerLink.__table__,
-                                                    PriceMaster.__table__, StockRequest.__table__])
+                                                    StockItem.__table__, StockMovement.__table__, StockProductImage.__table__, StockUnit.__table__, StockUnitEvent.__table__,
+                                                    SalesTarget.__table__, WhatsappMessage.__table__, DealerLink.__table__])
+        conn.execute(text("ALTER TABLE vendor_bill ADD COLUMN IF NOT EXISTS model_name VARCHAR"))
+        conn.execute(text("ALTER TABLE vendor_bill ADD COLUMN IF NOT EXISTS qty INTEGER"))
         # "I AGREE" columns on payment (table may already exist without them)
         for col, typ in (("agree_token", "VARCHAR"), ("agreed_at", "TIMESTAMP"), ("agreed_ip", "VARCHAR"),
                          ("agreed_user_agent", "VARCHAR"), ("agreed_receipt_snapshot", "TEXT")):

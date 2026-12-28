@@ -1,10 +1,14 @@
 """Stock rules: balances come from movements; negative stock is refused."""
 from collections import defaultdict
 
-from fastapi import HTTPException
+import os
+import uuid
+
+from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
-from app.modules.stock.models import MOVE_TYPES, StockItem, StockKind, StockMovement
+from app.core.config import settings
+from app.modules.stock.models import MOVE_TYPES, StockItem, StockKind, StockMovement, StockProductImage
 from app.modules.users.models import Branch, Role
 
 WH = None   # warehouse = branch_id NULL
@@ -62,9 +66,7 @@ def record(db: Session, user, d: dict) -> StockMovement:
         raise HTTPException(400, "Pick a stock item")
     if item.kind == "VEHICLE":
         raise HTTPException(400, "Vehicles are managed under Stock > Vehicles (per bike)")
-    if user.role == Role.GM:
-        raise HTTPException(403, "Accessories stock (helmets, jackets, gloves, parking covers) is maintained by the Owner - the GM can view it")
-    is_owner = user.role in (Role.OWNER, Role.ADMIN)
+    is_owner = user.role in (Role.OWNER, Role.GM, Role.ADMIN)    # Owner, GM and Admin all handle accessories stock
     own = set(user.branch_ids or ([user.branch_id] if user.branch_id else []))
     frm, to = d.get("from_branch_id"), d.get("to_branch_id")
     qty = d.get("qty")
@@ -73,12 +75,8 @@ def record(db: Session, user, d: dict) -> StockMovement:
             raise HTTPException(400, "Quantity must be a whole number above zero")
     # who may do what
     if t in ("RECEIVE", "ALLOCATE", "TRANSFER") and not is_owner:
-        raise HTTPException(403, "Only the Owner can receive into the warehouse, allocate or transfer stock")
-    if user.role == Role.GM:
-        place = to if t in ("RECEIPT", "COUNT") else frm if t == "ISSUE" else None
-        if t not in ("RECEIPT", "ISSUE", "COUNT") or place not in own:
-            raise HTTPException(403, "The GM can record receipts, issues and counts for their own showroom only")
-    elif not is_owner:
+        raise HTTPException(403, "Only the Owner, GM or Admin can receive into the warehouse, allocate or transfer stock")
+    if not is_owner:
         raise HTTPException(403, "Not allowed")
     # shape
     if t == "ALLOCATE":
@@ -133,6 +131,7 @@ def item_dict(i):
 def summary(db: Session, branch_ids=None):
     """branch_ids None = whole dealership (incl. warehouse); list = just those showrooms."""
     items = db.query(StockItem).filter(StockItem.is_active == True).order_by(StockItem.kind, StockItem.name).all()  # noqa: E712
+    pics = {(k, st or "", n) for k, st, n in db.query(StockProductImage.kind, StockProductImage.sub_type, StockProductImage.name).all()}
     bal, recv, issued = balances(db)
     branches = {b.branch_id: b.name for b in db.query(Branch).filter(Branch.is_active == True).all()}  # noqa: E712
     show = list(branches) if branch_ids is None else [b for b in branch_ids if b in branches]
@@ -149,7 +148,65 @@ def summary(db: Session, branch_ids=None):
         if branch_ids is None:
             k["received"] += recv[i.id]; k["issued"] += issued[i.id]
         for bid, q in at.items(): per_branch[bid][i.kind] += q
-        rows.append({**item_dict(i), "warehouse": wh, "by_branch": at, "total": sum(at.values()) + wh,
+        rows.append({**item_dict(i), "has_image": (i.kind, i.sub_type or "", i.name) in pics, "warehouse": wh, "by_branch": at, "total": sum(at.values()) + wh,
                      "received": recv[i.id] if branch_ids is None else None,
                      "issued": issued[i.id] if branch_ids is None else None})
     return {"kinds": kinds, "items": rows, "branches": [{"id": b, "name": branches[b], **per_branch[b]} for b in show]}
+
+
+# ---- product pictures ---------------------------------------------------------------------
+IMAGE_TYPES = {".jpg": ("image/jpeg", (b"\xff\xd8\xff",)), ".jpeg": ("image/jpeg", (b"\xff\xd8\xff",)),
+               ".png": ("image/png", (b"\x89PNG",)), ".webp": ("image/webp", (b"RIFF",))}
+IMAGE_MAX_MB = 5
+
+
+def _root() -> str:
+    return os.path.abspath(settings.UPLOAD_DIR)
+
+
+def image_full_path(stored_path: str) -> str:
+    path = os.path.abspath(os.path.join(_root(), stored_path))
+    if not path.startswith(_root() + os.sep):
+        raise HTTPException(404, "Picture not found")
+    return path
+
+
+def save_image(file: UploadFile) -> dict:
+    """Validate (JPG / PNG / WebP, up to 5 MB) and store a product picture under UPLOAD_DIR/accessories."""
+    name = os.path.basename(file.filename or "")
+    ext = os.path.splitext(name)[1].lower()
+    if ext not in IMAGE_TYPES:
+        raise HTTPException(400, "Only JPG, PNG or WebP pictures can be uploaded")
+    content_type, magics = IMAGE_TYPES[ext]
+    data = file.file.read(IMAGE_MAX_MB * 1024 * 1024 + 1)
+    if not data:
+        raise HTTPException(400, "The picture is empty")
+    if len(data) > IMAGE_MAX_MB * 1024 * 1024:
+        raise HTTPException(400, f"The picture is too large. The limit is {IMAGE_MAX_MB} MB")
+    if not any(data.startswith(m) for m in magics):
+        raise HTTPException(400, f"This file doesn't look like a real {ext[1:].upper()} picture")
+    rel = os.path.join("accessories", f"{uuid.uuid4().hex}{ext}")
+    os.makedirs(os.path.join(_root(), "accessories"), exist_ok=True)
+    with open(os.path.join(_root(), rel), "wb") as out:
+        out.write(data)
+    return {"stored_path": rel, "content_type": content_type}
+
+
+def set_product_image(db: Session, kind: str, sub_type: str, name: str, saved: dict) -> StockProductImage:
+    """Attach (or replace) the picture of one product. Caller commits."""
+    row = db.query(StockProductImage).filter(StockProductImage.kind == kind, StockProductImage.sub_type == sub_type,
+                                             StockProductImage.name == name).first()
+    old = row.stored_path if row else None
+    if row:
+        row.stored_path, row.content_type = saved["stored_path"], saved["content_type"]
+    else:
+        row = StockProductImage(kind=kind, sub_type=sub_type, name=name, **saved); db.add(row)
+    if old and old != saved["stored_path"]:
+        try: os.remove(image_full_path(old))
+        except (FileNotFoundError, HTTPException): pass
+    return row
+
+
+def delete_image_file(stored_path: str) -> None:
+    try: os.remove(image_full_path(stored_path))
+    except (FileNotFoundError, HTTPException): pass

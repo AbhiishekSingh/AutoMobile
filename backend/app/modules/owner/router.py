@@ -127,3 +127,14 @@ def home_customers(metric: str, period: str = "month", on: date | None = None, b
         return home_svc.customers(db, metric, p, a, b)
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+@router.get("/home/drill", dependencies=[OWNER])
+def home_drill(metric: str, period: str = "month", on: date | None = None, branch_id: int | None = None, model: str | None = None, db: Session = Depends(get_db)):
+    """The customers behind any dashboard card, chart slice or bar (same rules as the numbers)."""
+    from app.modules.owner import drill as drill_svc
+    p, a, b = _args(period, on, branch_id)
+    try:
+        return drill_svc.drill(db, metric, p, a, b, model)
+    except ValueError as e:
+        raise HTTPException(400, str(e))

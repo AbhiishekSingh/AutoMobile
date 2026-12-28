@@ -3,7 +3,7 @@
   GET  /vstock/units          the bikes behind a count (GM, Owner, Admin)
   POST /vstock/units          add one bike by hand (GM, Admin)
 The accessories stock (helmets, covers) stays under /stock and is managed by the Owner.
-Cost and NDP are never returned."""
+Cost is returned to Owner / GM / Admin on /vstock/units only. NDP is never returned."""
 from datetime import date
 from typing import Optional
 
@@ -18,7 +18,7 @@ from app.modules.vstock import service as svc, upload
 from app.modules.vstock.models import StockUnit, StockUnitEvent
 
 router = APIRouter(prefix="/vstock", tags=["vehicle-stock"])
-MANAGE = ("GM", "ADMIN")
+MANAGE = ("OWNER", "GM", "ADMIN")
 VIEW_ALL = ("GM", "OWNER", "ADMIN")
 
 
@@ -30,6 +30,8 @@ class UnitIn(BaseModel):
     color_code: Optional[str] = None
     color: str = ""
     branch_id: Optional[int] = None          # empty = warehouse
+    supplier: Optional[str] = None
+    cost: Optional[float] = None
     supplier_invoice_no: Optional[str] = None
     supplier_invoice_date: Optional[date] = None
     received_on: Optional[date] = None
@@ -43,6 +45,7 @@ class UnitEdit(BaseModel):
     model_name: Optional[str] = None
     color_code: Optional[str] = None
     color: Optional[str] = None
+    supplier: Optional[str] = None
     supplier_invoice_no: Optional[str] = None
     supplier_invoice_date: Optional[date] = None
     received_on: Optional[date] = None
@@ -95,18 +98,23 @@ def summary(branch_id: Optional[int] = None, user: AppUser = Depends(get_current
 
 @router.get("/units", dependencies=[Depends(require_roles(*VIEW_ALL))])
 def units(branch_id: Optional[str] = None, family: Optional[str] = None, model: Optional[str] = None, color: Optional[str] = None,
-          status: str = "IN_STOCK", q: Optional[str] = None, limit: int = 1000, page: int = 0, page_size: int = 50, db: Session = Depends(get_db)):
+          status: str = "IN_STOCK", place: Optional[str] = None, q: Optional[str] = None, limit: int = 1000, page: int = 0, page_size: int = 50, db: Session = Depends(get_db)):
     """branch_id: a showroom id, or 'warehouse'. With page >= 1 the list is paged (page_size rows per page) and the total is returned."""
     qy = db.query(StockUnit).filter(StockUnit.is_active == True)  # noqa: E712
-    if status in ("IN_STOCK", "SOLD"): qy = qy.filter(StockUnit.status == status)
+    if status == "DELIVERED": qy = qy.filter(StockUnit.chassis_no.in_(svc.delivered_chassis_q(db)))     # handed over to a customer
+    elif status == "IN_STOCK": qy = svc.not_delivered(db, qy.filter(StockUnit.status == "IN_STOCK"))     # delivered bikes are no longer in stock
+    elif status == "SOLD": qy = qy.filter(StockUnit.status == "SOLD")
     if branch_id == "warehouse": qy = qy.filter(StockUnit.branch_id.is_(None))
     elif branch_id and branch_id.isdigit(): qy = qy.filter(StockUnit.branch_id == int(branch_id))
+    if place == "showroom": qy = qy.filter(StockUnit.branch_id.isnot(None))      # allocated to a showroom
+    elif place == "warehouse": qy = qy.filter(StockUnit.branch_id.is_(None))      # not yet allocated
     if family: qy = qy.filter(StockUnit.family == family.upper())
     if model: qy = qy.filter(StockUnit.model_name == model)
     if color: qy = qy.filter(StockUnit.color == color)
     if q:
         t = f"%{q.strip()}%"
-        qy = qy.filter(or_(StockUnit.chassis_no.ilike(t), StockUnit.engine_no.ilike(t), StockUnit.model_name.ilike(t), StockUnit.color.ilike(t)))
+        qy = qy.filter(or_(StockUnit.chassis_no.ilike(t), StockUnit.engine_no.ilike(t), StockUnit.model_name.ilike(t), StockUnit.color.ilike(t),
+                         StockUnit.supplier_invoice_no.ilike(t), StockUnit.supplier.ilike(t), StockUnit.color_code.ilike(t)))
     names = {b.branch_id: b.name for b in db.query(Branch).all()}
     qy = qy.order_by(StockUnit.model_name, StockUnit.color, StockUnit.chassis_no, StockUnit.id)
     if page and page >= 1:
@@ -115,9 +123,11 @@ def units(branch_id: Optional[str] = None, family: Optional[str] = None, model: 
         pages = max(1, -(-total // size))
         page = min(page, pages)
         rows = qy.offset((page - 1) * size).limit(size).all()
-        return {"rows": [svc.unit_dict(names, u) for u in rows], "total": total, "page": page, "page_size": size, "pages": pages}
+        info = svc.delivery_info(db, [u.chassis_no for u in rows]) if status == "DELIVERED" else {}
+        return {"rows": [svc.unit_dict(names, u, info.get(u.chassis_no)) for u in rows], "total": total, "page": page, "page_size": size, "pages": pages}
     rows = qy.limit(min(limit, 3000)).all()
-    return {"rows": [svc.unit_dict(names, u) for u in rows], "total": len(rows)}
+    info = svc.delivery_info(db, [u.chassis_no for u in rows]) if status == "DELIVERED" else {}
+    return {"rows": [svc.unit_dict(names, u, info.get(u.chassis_no)) for u in rows], "total": len(rows)}
 
 
 @router.post("/units", dependencies=[Depends(require_roles(*MANAGE))])
@@ -126,6 +136,14 @@ def add_unit(body: UnitIn, user: AppUser = Depends(get_current_user), db: Sessio
     db.commit()
     names = {b.branch_id: b.name for b in db.query(Branch).all()}
     return svc.unit_dict(names, u)
+
+
+@router.get("/units/{unit_id}/journey", dependencies=[Depends(require_roles(*VIEW_ALL))])
+def unit_journey(unit_id: int, db: Session = Depends(get_db)):
+    u = db.get(StockUnit, unit_id)
+    if not u:
+        raise HTTPException(404, "Bike not found")
+    return svc.journey(db, u)
 
 
 @router.put("/units/{unit_id}", dependencies=[Depends(require_roles(*MANAGE))])

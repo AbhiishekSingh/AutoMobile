@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import api from '../../lib/api'
 import Layout from '../../components/Layout'
-import JourneyBar from '../ownerflow/JourneyBar'
 import { Loading, fmtDate, fmtDateTime } from '../../components/ui'
 
 // A collapsible step: header shows the number/title and Done / Pending; click to open or close.
@@ -104,7 +103,6 @@ export default function InsuranceCasePage() {
   const Row = ({ k, v }) => <div style={{ display: 'flex', gap: 8, padding: '3px 0' }}><span className="muted-note" style={{ width: 130 }}>{k}</span><span>{v || '—'}</span></div>
   return (
     <Layout title={`Insurance — ${c.customer_name}`} sub={c.booking_no ? `Booking ${c.booking_no}` : ''} back={back}>
-      <JourneyBar leadId={leadId} />
       {msg && (!msg.area || msg.area === 'top') && <div className="hint" style={{ marginBottom: 12, ...(msg.ok ? {} : { background: 'var(--red-light)', color: '#7a2318' }) }}>{msg.text}</div>}
 
       {/* who and what: every booking detail, read-only */}

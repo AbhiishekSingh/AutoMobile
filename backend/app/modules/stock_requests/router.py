@@ -22,6 +22,7 @@ from app.modules.notifications.service import create_notification
 from app.modules.stock_requests.models import StockRequest
 from app.modules.users.access import get_visible_lead
 from app.modules.users.models import AppUser, Branch, Role
+from app.modules.vstock import service as vsvc
 from app.modules.vstock.models import StockUnit
 
 router = APIRouter(prefix="/stock-requests", tags=["stock-requests"])
@@ -58,8 +59,8 @@ def _held_unit_ids(db: Session, skip_id: Optional[int] = None) -> set[int]:
 
 def _free_units(db: Session, model_name: str, color: str = "", skip_id: Optional[int] = None):
     held = _held_unit_ids(db, skip_id)
-    q = db.query(StockUnit).filter(StockUnit.is_active == True, StockUnit.status == "IN_STOCK",  # noqa: E712
-                                   func.lower(StockUnit.model_name) == model_name.strip().lower())
+    q = vsvc.not_delivered(db, db.query(StockUnit).filter(StockUnit.is_active == True, StockUnit.status == "IN_STOCK",  # noqa: E712
+                                                           func.lower(StockUnit.model_name) == model_name.strip().lower()))
     if color and color != "-":
         q = q.filter(func.lower(StockUnit.color) == color.strip().lower())
     return [u for u in q.all() if u.id not in held]
@@ -70,11 +71,13 @@ def available(user: AppUser = Depends(get_current_user), db: Session = Depends(g
     mine = set(_my_branches(user))
     held = _held_unit_ids(db)
     models: dict = {}
-    for u in db.query(StockUnit).filter(StockUnit.is_active == True, StockUnit.status == "IN_STOCK").all():  # noqa: E712
-        if u.id in held:
-            continue
+    gone = {r[0] for r in vsvc.delivered_chassis_q(db).all()}
+    # every model the showroom knows (so a PBA can also see - and tell the GM about - a model that has run out); only free bikes are counted
+    for u in db.query(StockUnit).filter(StockUnit.is_active == True).all():  # noqa: E712
         m = models.setdefault(u.model_name, {"model": u.model_name, "family": u.family, "mine": 0, "elsewhere": 0, "colors": {}})
         c = m["colors"].setdefault(u.color or "-", {"color": u.color or "-", "mine": 0, "elsewhere": 0})
+        if u.status != "IN_STOCK" or u.id in held or u.chassis_no in gone:
+            continue
         key = "mine" if u.branch_id in mine else "elsewhere"
         m[key] += 1
         c[key] += 1
@@ -86,7 +89,7 @@ def available(user: AppUser = Depends(get_current_user), db: Session = Depends(g
     return {"models": out, "my_showrooms": [names[i] for i in mine if i in names]}
 
 
-def _row(r: StockRequest, manager: bool) -> dict:
+def _row(r: StockRequest, manager: bool, in_stock=None) -> dict:
     d = {"id": r.id, "model": r.model_name, "color": r.color or "", "status": r.status, "note": r.note,
          "decision_note": r.decision_note, "created_at": r.created_at.isoformat() if r.created_at else None,
          "decided_at": r.decided_at.isoformat() if r.decided_at else None,
@@ -94,7 +97,7 @@ def _row(r: StockRequest, manager: bool) -> dict:
          "requested_by": r.requested_by.full_name if r.requested_by else None,
          "branch": r.branch.name if r.branch else None, "lead_id": r.lead_id,
          "customer": r.lead.customer.full_name if r.lead and r.lead.customer else None,
-         "enquiry_no": r.lead.enquiry_no if r.lead else None}
+         "enquiry_no": r.lead.enquiry_no if r.lead else None, "in_stock": in_stock}
     if manager and r.unit:
         d["chassis_no"] = r.unit.chassis_no
     return d
@@ -105,8 +108,9 @@ def create_request(body: RequestIn, user: AppUser = Depends(get_current_user), d
     model = (body.model_name or "").strip()
     if not model:
         raise HTTPException(400, "Choose a model")
-    if not _free_units(db, model, body.color):
-        raise HTTPException(400, "This model is not available in stock right now, so it cannot be requested")
+    free = bool(_free_units(db, model, body.color))
+    if not free and not db.query(StockUnit.id).filter(StockUnit.is_active == True, func.lower(StockUnit.model_name) == model.lower()).first():  # noqa: E712
+        raise HTTPException(400, "Unknown model - choose one from the list")
     lead = None
     if body.lead_id:
         lead = get_visible_lead(db, user, body.lead_id)
@@ -115,7 +119,7 @@ def create_request(body: RequestIn, user: AppUser = Depends(get_current_user), d
                      lead_id=lead.lead_id if lead else None, model_name=model, color=(body.color or "").strip() if body.color != "-" else "",
                      note=(body.note or "").strip() or None)
     db.add(r); db.flush()
-    who = f"{user.full_name} wants {model}{' ' + r.color if r.color else ''}"
+    who = f"{user.full_name} wants {model}{' ' + r.color if r.color else ''}" + ("" if free else " - NOT in stock")
     q = db.query(AppUser).filter(AppUser.is_active == True, AppUser.role.in_([Role.OWNER, Role.GM]))  # noqa: E712
     for u in q.all():
         create_notification(db, user_id=u.user_id, type_=NotificationType.STOCK_REQUESTED, title="Bike requested", message=who,
@@ -138,7 +142,8 @@ def list_requests(status: Optional[str] = None, user: AppUser = Depends(get_curr
     counts = {}
     if manager:
         counts = dict(db.query(StockRequest.status, func.count(StockRequest.id)).group_by(StockRequest.status).all())
-    return {"requests": [_row(r, manager) for r in rows], "counts": counts, "can_decide": manager}
+    return {"requests": [_row(r, manager, bool(_free_units(db, r.model_name, r.color, skip_id=r.id)) if manager and r.status == "PENDING" else None) for r in rows],
+            "counts": counts, "can_decide": manager}
 
 
 @router.post("/{rid}/cancel", dependencies=[Depends(require_roles(*ASK))])

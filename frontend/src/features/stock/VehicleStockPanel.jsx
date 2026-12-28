@@ -1,9 +1,10 @@
-// Vehicle stock, one record per bike (chassis number). GM and Admin maintain it; Owner views it.
+// Vehicle stock, one record per bike (chassis number). Owner, GM and Admin maintain it.
 // Tabs: Stock (family > model > colour by showroom) | Bike list | Add bike | Upload Excel | Allocate / Move | History
 import { askDialog } from '../../components/Dialog'
 import { Fragment, useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import api from '../../lib/api'
-import { Loading, fmtDateTime } from '../../components/ui'
+import { Loading, fmtDate, fmtDateTime } from '../../components/ui'
 import Pager from '../../components/Pager'
 
 export const CSS = `
@@ -28,16 +29,39 @@ export const CSS = `
 .vs-menu{position:absolute;right:0;top:100%;z-index:5;background:#fff;border:1px solid #e5e7e2;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.12);min-width:120px;overflow:hidden}
 .vs-menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:10px 14px;cursor:pointer;font-size:14px}
 .vs-menu button:hover{background:#f3f5f2}
+.sk-cards{display:flex;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.sk-card{flex:1 1 200px;display:flex;align-items:center;gap:12px;padding:11px 16px;border-radius:16px;border:1px solid rgba(255,255,255,.9);box-shadow:0 6px 22px rgba(15,23,42,.05);cursor:pointer;text-align:left;font:inherit;transition:transform .12s}
+.sk-card:hover{transform:translateY(-1px)}.sk-card.on{outline:2px solid #2563EB}
+.sk-card .ic{width:34px;height:34px;border-radius:11px;background:rgba(255,255,255,.75);display:grid;place-items:center;font-size:16px;flex:none}
+.sk-card .n{font-size:24px;font-weight:600;line-height:1}.sk-card h3{margin:0;font-size:13.5px}.sk-card p{margin:1px 0 0;font-size:11px;opacity:.75}
+.sk-blue{background:#DBEAFE;color:#1E3A8A}.sk-green{background:#D1FAE5;color:#065F46}.sk-amber{background:#FEF3C7;color:#78350F}.sk-purple{background:#EDE9FE;color:#4C1D95}
+.sk-top{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}.sk-top h2{margin:0;font-size:20px;flex:1}
+.sk-bar{display:flex;gap:10px;flex-wrap:wrap;padding:14px 16px;border-bottom:1px solid #edf1f7;align-items:center}
+.sk-bar .input{max-width:190px}.sk-bar .grow{flex:1;max-width:none;min-width:200px}
+.sk-pill{display:inline-block;padding:3px 11px;border-radius:99px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.sk-p-blue{background:#DBEAFE;color:#1E3A8A}.sk-p-green{background:#D1FAE5;color:#065F46}.sk-p-amber{background:#FEF3C7;color:#78350F}
+.sk-p-grey{background:#E5E7EB;color:#374151}.bj{background:#f8fafc;border:1px solid #e8edf5;border-radius:14px;padding:12px 6px 8px;margin-top:12px}.bj h4{margin:0 0 10px 8px;font-size:12.5px;color:#334155}.bj-st{display:flex}.bj-s{flex:1;text-align:center;position:relative}.bj-s:not(:first-child):before{content:'';position:absolute;top:12px;right:50%;width:100%;height:3px;background:#dbe2ee}.bj-s.done:not(:first-child):before,.bj-s.current:not(:first-child):before{background:#22c55e}.bj-s.delivered:not(:first-child):before{background:#8b5cf6}.bj-dot{position:relative;z-index:1;width:26px;height:26px;border-radius:50%;margin:0 auto 5px;display:grid;place-items:center;font-size:12px;font-weight:700;background:#e5e7eb;color:#94a3b8}.bj-s.done .bj-dot{background:#22c55e;color:#fff}.bj-s.current .bj-dot{background:#2563EB;color:#fff;box-shadow:0 0 0 4px #dbeafe}.bj-s.delivered .bj-dot{background:#8b5cf6;color:#fff}.bj-s b{display:block;font-size:11.5px;line-height:1.2}.bj-s small{display:block;color:#64748b;font-size:10.5px;margin-top:2px;min-height:13px}.bj-s.todo b{color:#94a3b8}
+.sk-p-purple{background:#EDE9FE;color:#4C1D95}.sk-cnt{display:inline-block;min-width:18px;padding:0 6px;margin-left:7px;border-radius:99px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;text-align:center;line-height:18px}.sk-bar{flex-wrap:nowrap!important;overflow-x:auto}.sk-bar .input{flex:0 1 150px;min-width:110px;max-width:170px;padding-left:10px;padding-right:8px}.sk-bar .grow{flex:1 1 160px!important;min-width:120px!important;max-width:none!important}.sk-edit{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;margin-top:6px}.sk-edit .full{grid-column:1/-1}.sk-edit .input{width:100%;box-sizing:border-box}
+.sk-link{background:none;border:0;color:#2563EB;font:inherit;font-weight:600;font-size:13px;cursor:pointer;padding:0;white-space:nowrap}
+.sk-bg{position:fixed;inset:0;background:rgba(15,23,42,.35);z-index:60;display:flex;align-items:center;justify-content:center;padding:20px}
+.sk-modal{scrollbar-width:none;-ms-overflow-style:none;position:relative;background:#fff;border-radius:22px;box-shadow:0 30px 80px rgba(15,23,42,.3);width:min(460px,100%);max-height:calc(100vh - 40px);overflow-y:auto;padding:24px 28px}
+.sk-modal::-webkit-scrollbar{display:none}
+.sk-modal .co{text-align:center;font-weight:800;letter-spacing:.04em;font-size:18px;color:#2a2a6b}.sk-modal .br{text-align:center;font-size:12.5px;color:#64748b;margin-top:2px}
+.sk-modal .ti{text-align:center;color:#EA580C;font-weight:700;font-size:13px;margin:10px 0 8px}
+.sk-row{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px dashed #e2e8f0;font-size:13.5px}.sk-row span{color:#64748b}.sk-row b{text-align:right;word-break:break-all}
+.sk-x{position:absolute;top:12px;right:14px;border:0;background:none;font-size:18px;color:#64748b;cursor:pointer}
 `
 const err = (e, d) => e.response?.data?.detail || d
 const R = { textAlign: 'right' }
 const EVENT = { ADDED: 'Added', ALLOCATED: 'Allocated to showroom', TRANSFERRED: 'Transferred', SOLD: 'Sold', EDITED: 'Edited', REMOVED: 'Removed', RESTORED: 'Restored' }
 const Field = ({ label, children }) => (<div className="field" style={{ marginBottom: 0 }}><label>{label}</label>{children}</div>)
-const EMPTY_BIKE = { chassis_no: '', engine_no: '', model_name: '', color: '', color_code: '', model_code: '', branch_id: '', supplier_invoice_no: '', supplier_invoice_date: '', received_on: '', note: '' }
+const EMPTY_BIKE = { chassis_no: '', engine_no: '', model_name: '', color: '', color_code: '', model_code: '', branch_id: '', supplier: '', cost: '', supplier_invoice_no: '', supplier_invoice_date: '', received_on: '', note: '' }
 
 export default function VehicleStockPanel() {
   const [d, setD] = useState(null)
-  const [tab, setTab] = useState('stock')
+  const [tab, setTab] = useState('list')
+  const [card, setCard] = useState('instock')                 // instock | model (allocated to a showroom) | allocate (still in the warehouse)
+  const [view, setView] = useState(null)                      // the bike open in the preview pop-up
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState({})                        // models whose colours are shown
@@ -59,12 +83,18 @@ export default function VehicleStockPanel() {
 
   const load = () => api.get('/vstock/summary').then((r) => setD(r.data)).catch(() => setD(false))
   const loadUnits = () => { setUnits(null)
-    api.get('/vstock/units', { params: { ...Object.fromEntries(Object.entries(lf).filter(([, v]) => v)), page, page_size: psize } })
+    api.get('/vstock/units', { params: { ...Object.fromEntries(Object.entries(lf).filter(([, v]) => v)), ...(card === 'model' ? { place: 'showroom' } : card === 'allocate' ? { place: 'warehouse' } : {}), page, page_size: psize } })
       .then((r) => { setUnits(r.data.rows); setTotal(r.data.total || 0); if (r.data.page && r.data.page !== page) setPage(r.data.page) }).catch(() => setUnits([])) }
   useEffect(() => { load() }, [])
-  useEffect(() => { if (tab === 'list') loadUnits() }, [tab, lf, page, psize])   // eslint-disable-line
+  useEffect(() => { if (tab === 'list') loadUnits() }, [tab, card, lf, page, psize])
+  useEffect(() => { setPick({}) }, [card, lf, page, psize])   // eslint-disable-line
 
   const manage = !!d?.can_manage
+  const nav = useNavigate()
+  const [jr, setJr] = useState(null)                     // the bike journey shown in the preview pop-up
+  useEffect(() => { setJr(null); if (view?.id) api.get(`/vstock/units/${view.id}/journey`).then((r) => setJr(r.data.steps)).catch(() => setJr(false)) }, [view?.id])
+  const [pendingReq, setPendingReq] = useState(0)        // PBA requests waiting for the GM (button badge)
+  useEffect(() => { if (manage) api.get('/stock-requests', { params: { status: 'PENDING' } }).then((r) => setPendingReq((r.data.counts || {}).PENDING || 0)).catch(() => {}) }, [manage])
   const branches = d?.branches || []
   const models = useMemo(() => (d?.families || []).flatMap((f) => f.models.map((m) => m.model)), [d])
   const colors = useMemo(() => [...new Set((d?.families || []).flatMap((f) => f.models.flatMap((m) => m.colors.map((c) => c.color))))], [d])
@@ -73,14 +103,15 @@ export default function VehicleStockPanel() {
 
   const note = msg && <div className="hint" style={{ margin: '10px 0', ...(msg.ok ? {} : { background: 'var(--red-light)', color: '#7a2318' }) }}>{msg.text}</div>
   const T = ({ id, children }) => (<button className={'btn btn-sm ' + (tab === id ? 'btn-primary' : 'btn-outline')} onClick={() => { setTab(id); setMsg(null) }}>{children}</button>)
-  const goList = (f) => { setLf({ branch_id: '', family: '', model: '', color: '', status: 'IN_STOCK', q: '', ...f }); setTab('list') }
+  const goList = (f) => { setLf({ branch_id: '', family: '', model: '', color: '', status: 'IN_STOCK', q: '', ...f }); setCard('instock'); setTab('list') }
+  const openCard = (c) => { setLf({ branch_id: '', family: '', model: '', color: '', status: 'IN_STOCK', q: '', }); setPick({}); setCard(c); setTab('list'); setMsg(null) }
   const done = (text) => { setMsg({ ok: true, text }); load() }
 
   async function run(fn, okText) {
     setBusy(true); setMsg(null)
     try { await fn(); if (okText) done(okText) } catch (e) { setMsg({ ok: false, text: err(e, 'Could not save.') }) } finally { setBusy(false) }
   }
-  const bikeBody = (b) => ({ ...b, branch_id: b.branch_id ? Number(b.branch_id) : null, supplier_invoice_date: b.supplier_invoice_date || null, received_on: b.received_on || null })
+  const bikeBody = (b) => ({ ...b, cost: b.cost === '' ? null : Number(b.cost), branch_id: b.branch_id ? Number(b.branch_id) : null, supplier_invoice_date: b.supplier_invoice_date || null, received_on: b.received_on || null })
   const addBike = () => run(async () => { await api.post('/vstock/units', bikeBody(nb)); setNb({ ...EMPTY_BIKE, model_name: nb.model_name, color: nb.color, branch_id: nb.branch_id }) }, 'Bike added.')
   const addBulk = () => run(async () => {
     const r = await api.post('/vstock/units/bulk', { ...bulk, branch_id: bulk.branch_id ? Number(bulk.branch_id) : null, supplier_invoice_no: bulk.supplier_invoice_no || null })
@@ -89,9 +120,9 @@ export default function VehicleStockPanel() {
   })
   const saveEdit = () => run(async () => {
     const { id, location, ...f } = edit
-    await api.put(`/vstock/units/${id}`, { chassis_no: f.chassis_no, engine_no: f.engine_no || '', model_name: f.model_name, color: f.color || '', color_code: f.color_code || '', model_code: f.model_code || '',
+    await api.put(`/vstock/units/${id}`, { chassis_no: f.chassis_no, engine_no: f.engine_no || '', model_name: f.model_name, color: f.color || '', color_code: f.color_code || '', model_code: f.model_code || '', supplier: f.supplier || '',
       supplier_invoice_no: f.supplier_invoice_no || '', supplier_invoice_date: f.supplier_invoice_date || null, received_on: f.received_on || null, note: f.note || '' })
-    setEdit(null); loadUnits()
+    setEdit(null); setView(null); loadUnits()
   }, 'Saved.')
   const removeBike = async (u) => { const why = await askDialog({ title: 'Remove this bike from stock?', message: `${u.chassis_no} (${u.model_name}). Write the reason.`, label: 'Reason', placeholder: 'e.g. Entered by mistake', confirmText: 'Remove bike', tone: 'danger', minLength: 3 }); if (why) run(async () => { await api.post(`/vstock/units/${u.id}/remove`, { note: why }); loadUnits() }, 'Bike removed.') }
   const moveSelected = () => run(async () => {
@@ -125,17 +156,44 @@ export default function VehicleStockPanel() {
   const moveColors = (moveModels.find((m) => m.model === mv.model_name)?.colors || []).filter((c) => atFrom(c) > 0)
   const avail = mv.model_name ? (mv.color ? moveColors.find((c) => c.color === mv.color) : moveModels.find((m) => m.model === mv.model_name)) : null
 
+  // Export: ticked rows, or everything that matches an applied filter. Never the whole stock in one go.
+  const nPick = Object.values(pick).filter(Boolean).length
+  const filtered = !!(lf.branch_id || lf.model || lf.color || lf.q || lf.status === 'SOLD' || lf.status === 'DELIVERED')
+  const canExport = nPick > 0 || filtered
+  async function exportCsv() {
+    if (!canExport) return
+    setBusy(true)
+    try {
+      let rows
+      if (nPick) rows = (units || []).filter((u) => pick[u.id])
+      else {
+        const params = { ...Object.fromEntries(Object.entries(lf).filter(([, v]) => v)), ...(card === 'model' ? { place: 'showroom' } : card === 'allocate' ? { place: 'warehouse' } : {}), limit: 3000 }
+        rows = (await api.get('/vstock/units', { params })).data.rows
+      }
+      const head = ['Allocation', 'Location', 'Model', 'Model name', 'Colour code', 'Colour', 'Chassis', 'Engine', 'Supplier', 'Supplier invoice date', 'Status', 'Supplier invoice no.', 'Cost']
+      const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
+      const body = rows.map((u) => [u.branch_id ? 'Allocated' : 'Not allocated', u.location, u.model_code, u.model_name, u.color_code, u.color, u.chassis_no, u.engine_no, u.supplier, u.supplier_invoice_date, u.status === 'SOLD' ? 'Sold' : 'In stock', u.supplier_invoice_no, u.cost].map(q).join(','))
+      const blob = new Blob(['\ufeff' + [head.map(q).join(','), ...body].join('\r\n')], { type: 'text/csv;charset=utf-8' })
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `stock-${nPick ? 'selected' : 'filtered'}.csv`; a.click()
+    } catch (e) { setMsg({ ok: false, text: err(e, 'Could not export.') }) } finally { setBusy(false) }
+  }
+
   return (
     <div onClick={() => menu && setMenu(null)}>
       <style>{CSS}</style>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))', gap: 12, marginBottom: 14 }}>
-        {[['Bikes in stock', t.all, 'All places together'], ['In the warehouse', t.warehouse, 'Not yet given to a showroom'], ['In the showrooms', t.showrooms, 'Allocated to the 6 showrooms']].map(([l, v, s]) => (
-          <div className="card" key={l}><div className="card-pad"><div className="muted-note">{l}</div><div style={{ fontSize: 28, fontWeight: 700 }}>{v}</div><div className="muted-note">{s}</div></div></div>))}
+      <div className="sk-top">
+        <h2>{tab === 'stock' ? 'Summary by model' : tab === 'add' ? 'Add Model' : tab === 'move' ? 'Allocate / Move by quantity' : 'Stock overview'}</h2>
+        {manage && <button className="btn btn-outline btn-sm" onClick={() => nav('/stock-requests')}>Stock requests{pendingReq > 0 && <span className="sk-cnt">{pendingReq}</span>}</button>}
+        <button className="btn btn-outline btn-sm" onClick={() => { setTab(tab === 'stock' ? 'list' : 'stock'); setMsg(null) }}>{tab === 'stock' ? 'Back to list' : 'Summary'}</button>
+        {manage && <button className="btn btn-outline btn-sm" onClick={() => { setTab('move'); setMsg(null) }}>Move by quantity</button>}
+        {manage && <button className="btn btn-primary" onClick={() => { setTab('add'); setMsg(null) }}>＋ Add Model</button>}
       </div>
-
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-        <T id="stock">Stock</T><T id="list">Bike list</T>
-        {manage && <T id="add">Add bike</T>}{manage && <T id="upload">Upload Excel</T>}{manage && <T id="move">Allocate / Move</T>}
+      <div className="sk-cards">
+        {[['instock', '📦', t.all, 'In Stock', 'Bikes in the showroom', 'sk-blue'], ['model', '🏍️', t.showrooms, 'Model', 'Vehicle allocated', 'sk-green'], ['allocate', '⏳', t.warehouse, 'Allocate', 'Yet to be allocated', 'sk-amber'], ['upload', '⬆️', null, 'Upload Excel', 'Add many bikes at once', 'sk-purple']]
+          .filter(([k]) => k !== 'upload' || manage).map(([k, ic, n, title, sub, tone]) => (
+          <button key={k} type="button" className={`sk-card ${tone}` + ((k === 'upload' ? tab === 'upload' : tab === 'list' && card === k) ? ' on' : '')}
+            onClick={() => (k === 'upload' ? (setTab('upload'), setMsg(null)) : openCard(k))}>
+            <span className="ic">{ic}</span>{n !== null && <span className="n">{n}</span>}<span><h3>{title}</h3><p>{sub}</p></span></button>))}
       </div>
       {note}
 
@@ -159,42 +217,69 @@ export default function VehicleStockPanel() {
         </div><div className="muted-note" style={{ marginTop: 8 }}>Click a model to see its colours. Click a number to see those bikes.</div>
       </div></div>)}
 
-      {tab === 'list' && (<div className="card"><div className="card-pad">
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-          <select className="input" style={{ maxWidth: 190 }} value={lf.branch_id} onChange={(e) => setLf({ ...lf, branch_id: e.target.value })}><option value="">All places</option><option value="warehouse">Warehouse</option>{brOpts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-          <select className="input" style={{ maxWidth: 150 }} value={lf.family} onChange={(e) => setLf({ ...lf, family: e.target.value })}><option value="">All families</option>{d.families.map((f) => <option key={f.family} value={f.family}>{f.label}</option>)}</select>
-          <select className="input" style={{ maxWidth: 220 }} value={lf.model} onChange={(e) => setLf({ ...lf, model: e.target.value })}><option value="">All models</option>{models.map((m) => <option key={m} value={m}>{m}</option>)}</select>
-          <select className="input" style={{ maxWidth: 140 }} value={lf.status} onChange={(e) => setLf({ ...lf, status: e.target.value })}><option value="IN_STOCK">In stock</option><option value="SOLD">Sold</option></select>
-          <input className="input" style={{ maxWidth: 220 }} placeholder="Search chassis / engine / model" value={lf.q} onChange={(e) => setLf({ ...lf, q: e.target.value })} />
-          {lf.model && <button className="btn btn-outline btn-sm" onClick={() => setLf({ ...lf, model: '', color: '' })}>Clear model{lf.color ? ' / colour' : ''}</button>}
+      {tab === 'list' && (<div className="card" style={{ overflow: 'hidden' }}>
+        <div className="sk-bar">
+          {card === 'instock' && <select className="input" value={lf.branch_id} onChange={(e) => setLf({ ...lf, branch_id: e.target.value })}><option value="">All locations</option><option value="warehouse">Warehouse</option>{brOpts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>}
+          {card === 'model' && <select className="input" value={lf.branch_id} onChange={(e) => setLf({ ...lf, branch_id: e.target.value })}><option value="">All showrooms</option>{brOpts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>}
+          <select className="input" value={lf.model} onChange={(e) => setLf({ ...lf, model: e.target.value })}><option value="">All models</option>{models.map((m) => <option key={m} value={m}>{m}</option>)}</select>
+          <select className="input" value={lf.color} onChange={(e) => setLf({ ...lf, color: e.target.value })}><option value="">All colours</option>{colors.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+          {card === 'instock' && <select className="input" value={lf.status} onChange={(e) => setLf({ ...lf, status: e.target.value })}><option value="IN_STOCK">In stock</option><option value="SOLD">Sold</option><option value="DELIVERED">Delivered</option></select>}
+          <input className="input grow" placeholder="Search chassis / engine / colour code / invoice no." value={lf.q} onChange={(e) => setLf({ ...lf, q: e.target.value })} />
+          <button className="btn btn-outline btn-sm" style={{ whiteSpace: 'nowrap' }} disabled={busy || !canExport} onClick={exportCsv}
+            title={canExport ? '' : 'Tick some rows or use a filter first'}>⬇ Export Excel{nPick ? ` (${nPick} selected)` : filtered ? ' (filtered)' : ''}</button>
         </div>
-        {manage && Object.values(pick).some(Boolean) && (<div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, background: '#e8eefc', padding: '8px 12px', borderRadius: 10 }}>
-          <b>{Object.values(pick).filter(Boolean).length} selected</b>{sel(moveTo, setMoveTo, brOpts, 'Move to showroom…')}
-          <button className="btn btn-primary btn-sm" disabled={busy || !moveTo} onClick={moveSelected}>Move</button>
+        <div className="card-pad" style={{ paddingTop: 12 }}>
+        {manage && lf.status !== 'SOLD' && lf.status !== 'DELIVERED' && nPick > 0 && (<div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, background: '#e8eefc', padding: '8px 12px', borderRadius: 10, flexWrap: 'wrap' }}>
+          <b>{nPick} selected</b>{sel(moveTo, setMoveTo, brOpts, card === 'allocate' ? 'Allocate to showroom…' : 'Move to showroom…')}
+          <button className="btn btn-primary btn-sm" disabled={busy || !moveTo} onClick={moveSelected}>{card === 'allocate' ? 'Allocate' : 'Move'}</button>
           <button className="btn btn-outline btn-sm" onClick={() => setPick({})}>Clear</button></div>)}
-        {edit && (<div className="card" style={{ marginBottom: 12, border: '2px solid #2f80ed' }}><div className="card-pad">
-          <h4 style={{ margin: '0 0 8px' }}>Edit bike</h4>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 10 }}>
-            {[['chassis_no', 'Chassis no.'], ['engine_no', 'Engine no.'], ['model_name', 'Model name'], ['color', 'Colour'], ['color_code', 'Colour code'], ['model_code', 'Model code'], ['supplier_invoice_no', 'Supplier invoice no.']].map(([k, l]) => (
+        {units === null ? <Loading /> : (<div className="vs-wrap"><table className="vs-table" style={{ minWidth: 760 }}>
+          <thead><tr><th className="vs-chk"><input type="checkbox" title="Select all rows on this page" checked={!!units.length && units.every((u) => pick[u.id])} onChange={(e) => setPick(e.target.checked ? Object.fromEntries(units.map((u) => [u.id, true])) : {})} /></th><th>Allocation</th><th>Model</th><th>Colour code</th><th>Supplier invoice date</th><th>Status</th><th /></tr></thead>
+          <tbody>{units.map((u) => {
+            const sold = u.status === 'SOLD'
+            const al = u.branch_id ? ['Allocated', 'sk-p-green'] : ['Not allocated', 'sk-p-amber']
+            const st = (u.delivered || lf.status === 'DELIVERED') ? ['Delivered', 'sk-p-purple'] : sold ? ['Sold', 'sk-p-grey'] : ['In stock', 'sk-p-blue']
+            return (<tr key={u.id} className={pick[u.id] ? 'vs-sel' : ''}>
+              <td className="vs-chk"><input type="checkbox" checked={!!pick[u.id]} onChange={(e) => setPick({ ...pick, [u.id]: e.target.checked })} /></td>
+              <td className="vs-nw"><span className={'sk-pill ' + al[1]}>{al[0]}</span></td><td className="cell-primary">{u.model_name}</td><td className="vs-nw">{u.color_code || '—'}</td>
+              <td className="vs-nw">{u.supplier_invoice_date ? fmtDate(u.supplier_invoice_date) : '—'}</td>
+              <td className="vs-nw"><span className={'sk-pill ' + st[1]}>{st[0]}</span></td>
+              <td style={{ textAlign: 'right' }}><button type="button" className="sk-link" onClick={() => { setEdit(null); setView(u) }}>Preview ›</button></td></tr>)
+          })}</tbody></table>
+          {!units.length && <div className="muted-note" style={{ padding: 10 }}>{card === 'allocate' ? 'Every bike has been allocated to a showroom.' : 'No bikes match.'}</div>}</div>)}
+        <Pager page={page} size={psize} total={total} onPage={setPage} onSize={(n) => { setPsize(n); setPage(1) }} />
+        </div>
+      </div>)}
+
+      {view && (<div className="sk-bg" onClick={() => !edit && setView(null)}><div className="sk-modal" onClick={(e) => e.stopPropagation()}>
+        <button className="sk-x" onClick={() => setView(null)} aria-label="Close">✕</button>
+        <div className="co">S.K AUTOMOBILES</div><div className="br">{view.location}</div><div className="ti">{edit ? 'EDIT BIKE' : 'STOCK DETAILS'}</div>
+        {!edit ? (<>
+          {[['Location', view.location], ['Model · Colour code', `${view.model_name}${view.color_code ? ' · ' + view.color_code : ''}`], ['Colour', view.color || '—'], ['Chassis no.', view.chassis_no], ['Engine no.', view.engine_no || '—'],
+            ['Supplier', view.supplier || '—'], ['Supplier invoice no.', view.supplier_invoice_no || '—'], ['Supplier invoice date', view.supplier_invoice_date ? fmtDate(view.supplier_invoice_date) : '—'],
+            ['Allocation', view.branch_id ? 'Allocated' : 'Not allocated'], ['Status', view.delivered ? 'Delivered' : view.status === 'SOLD' ? 'Sold' : 'In stock'],
+            ['Cost', view.cost != null ? '₹ ' + Number(view.cost).toLocaleString('en-IN') : '—'],
+            ...(view.delivered ? [['Customer', view.customer_name || '—'], ['PBA', view.pba_name || '—']] : [])].map(([k, v]) => (<div className="sk-row" key={k}><span>{k}</span><b>{v}</b></div>))}
+          {jr && (<div className="bj"><h4>Bike journey</h4><div className="bj-st">{jr.map((x) => (
+            <div key={x.key} className={'bj-s ' + x.state}><div className="bj-dot">{x.state === 'current' ? '●' : x.state === 'todo' ? '' : '✓'}</div><b>{x.label}</b>
+              <small>{x.date ? new Date(x.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : x.state === 'todo' ? '' : '—'}</small></div>))}</div></div>)}
+          <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
+            <button className="btn btn-outline" style={{ flex: 1 }} onClick={() => setView(null)}>Close</button>
+            {manage && <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => { setMsg(null); setEdit({ ...view }) }}>Edit</button>}</div>
+          {manage && view.status === 'IN_STOCK' && !view.delivered && <div style={{ textAlign: 'center', marginTop: 12 }}><button className="sk-link" style={{ color: '#b42318' }} onClick={() => { const u = view; setView(null); removeBike(u) }}>Remove this bike</button></div>}
+        </>) : (<>
+          <div className="sk-edit">
+            {[['chassis_no', 'Chassis no.'], ['engine_no', 'Engine no.'], ['model_name', 'Model name'], ['model_code', 'Model code'], ['color', 'Colour'], ['color_code', 'Colour code'], ['supplier', 'Supplier'], ['supplier_invoice_no', 'Supplier invoice no.']].map(([k, l]) => (
               <Field key={k} label={l}><input className="input" value={edit[k] || ''} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} /></Field>))}
             <Field label="Supplier invoice date"><input className="input" type="date" value={edit.supplier_invoice_date || ''} onChange={(e) => setEdit({ ...edit, supplier_invoice_date: e.target.value })} /></Field>
             <Field label="Received on"><input className="input" type="date" value={edit.received_on || ''} onChange={(e) => setEdit({ ...edit, received_on: e.target.value })} /></Field>
-            <Field label="Note"><input className="input" value={edit.note || ''} onChange={(e) => setEdit({ ...edit, note: e.target.value })} /></Field>
+            <div className="full"><Field label="Note"><input className="input" value={edit.note || ''} onChange={(e) => setEdit({ ...edit, note: e.target.value })} /></Field></div>
           </div>
-          <div style={{ marginTop: 10, display: 'flex', gap: 8 }}><button className="btn btn-primary btn-sm" disabled={busy} onClick={saveEdit}>Save changes</button><button className="btn btn-outline btn-sm" onClick={() => setEdit(null)}>Cancel</button></div>
-        </div></div>)}
-        {units === null ? <Loading /> : (<div className="vs-wrap"><table className="vs-table" style={{ tableLayout: 'fixed', minWidth: 900 }}>
-          <colgroup>{manage && <col style={{ width: '4%' }} />}<col style={{ width: '17%' }} /><col style={{ width: '13%' }} /><col style={{ width: '13%' }} /><col style={{ width: '17%' }} /><col style={{ width: '12%' }} /><col style={{ width: '9%' }} /><col style={{ width: '11%' }} /><col style={{ width: '4%' }} /></colgroup>
-          <thead><tr>{manage && <th className="vs-chk" />}<th>Chassis no.</th><th>Engine no.</th><th>Model</th><th>Colour</th><th>Location</th><th>Status</th><th>Invoice</th><th /></tr></thead>
-          <tbody>{units.map((u) => (<tr key={u.id} className={pick[u.id] ? 'vs-sel' : ''}>
-            {manage && <td className="vs-chk">{u.status === 'IN_STOCK' && <input type="checkbox" checked={!!pick[u.id]} onChange={(e) => setPick({ ...pick, [u.id]: e.target.checked })} />}</td>}
-            <td className="cell-primary vs-mono vs-nw">{u.chassis_no}</td><td className="vs-mono vs-nw">{u.engine_no || '—'}</td><td>{u.model_name}</td><td>{u.color || '—'}</td><td>{u.location}</td>
-            <td className="vs-nw"><span className={'vs-pill ' + (u.status === 'SOLD' ? 'vs-sold' : 'vs-in')}>{u.status === 'SOLD' ? 'Sold' : 'In stock'}</span></td>
-            <td>{u.supplier_invoice_no ? <>{u.supplier_invoice_no}<span className="vs-sub">{u.supplier_invoice_date || ''}</span></> : '—'}</td>
-            <td style={{ textAlign: 'right' }}>{manage && <span className="vs-dots"><button onClick={(e) => { e.stopPropagation(); setMenu(menu === u.id ? null : u.id) }}>⋮</button>
-              {menu === u.id && <div className="vs-menu"><button onClick={() => { setMenu(null); setEdit({ ...u }) }}>Edit</button>{u.status === 'IN_STOCK' && <button style={{ color: '#b42318' }} onClick={() => { setMenu(null); removeBike(u) }}>Remove</button>}</div>}</span>}</td></tr>))}</tbody></table>
-          {!units.length && <div className="muted-note" style={{ padding: 10 }}>No bikes match.</div>}</div>)}
-        <Pager page={page} size={psize} total={total} onPage={setPage} onSize={(n) => { setPsize(n); setPage(1) }} />
+          {msg && !msg.ok && <div style={{ marginTop: 10, padding: "8px 12px", borderRadius: 10, background: "#FEF2F2", color: "#991B1B", fontSize: 13 }}>{msg.text}</div>}
+          <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
+            <button className="btn btn-outline" style={{ flex: 1 }} onClick={() => { setEdit(null); setMsg(null) }}>Cancel</button>
+            <button className="btn btn-primary" style={{ flex: 1 }} disabled={busy} onClick={saveEdit}>Save changes</button></div>
+        </>)}
       </div></div>)}
 
       {tab === 'add' && manage && (<div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(380px,1fr))', gap: 14 }}>
@@ -207,6 +292,9 @@ export default function VehicleStockPanel() {
             <Field label="Model name *"><input className="input" list="vs-models" value={nb.model_name} onChange={(e) => setNb({ ...nb, model_name: e.target.value })} /></Field>
             <Field label="Colour *"><input className="input" list="vs-colors" value={nb.color} onChange={(e) => setNb({ ...nb, color: e.target.value })} /></Field>
             <Field label="Location">{sel(nb.branch_id, (v) => setNb({ ...nb, branch_id: v }), brOpts, 'Warehouse')}</Field>
+            <Field label="Colour code"><input className="input" value={nb.color_code} onChange={(e) => setNb({ ...nb, color_code: e.target.value })} /></Field>
+            <Field label="Supplier"><input className="input" value={nb.supplier} onChange={(e) => setNb({ ...nb, supplier: e.target.value })} /></Field>
+            <Field label="Cost (₹)"><input className="input" type="number" min="0" value={nb.cost} onChange={(e) => setNb({ ...nb, cost: e.target.value })} /></Field>
             <Field label="Supplier invoice no."><input className="input" value={nb.supplier_invoice_no} onChange={(e) => setNb({ ...nb, supplier_invoice_no: e.target.value })} /></Field>
             <Field label="Supplier invoice date"><input className="input" type="date" value={nb.supplier_invoice_date} onChange={(e) => setNb({ ...nb, supplier_invoice_date: e.target.value })} /></Field>
             <Field label="Note"><input className="input" value={nb.note} onChange={(e) => setNb({ ...nb, note: e.target.value })} /></Field>

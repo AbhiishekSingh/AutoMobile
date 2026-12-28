@@ -27,6 +27,7 @@ ALIASES = {
     "supplier invoice date": "supplier_invoice_date", "invoice date": "supplier_invoice_date",
     "supplier invoice no": "supplier_invoice_no", "invoice no": "supplier_invoice_no", "invoice number": "supplier_invoice_no",
     "cost": "cost",
+    "supplier": "supplier", "supplier name": "supplier", "vendor": "supplier",
 }
 
 
@@ -109,7 +110,7 @@ def parse(db, filename: str, content: bytes):
             res.update(status="duplicate", message="Already in the system" + (" (sold)" if old.status == "SOLD" else f" ({svc.place_name(db, old.branch_id)})")); results.append(res); continue
         res.update(status="new", message="", data={"chassis_no": ch, "engine_no": svc.clean(g("engine_no")), "model_code": svc.clean(g("model_code")), "model_name": res["model"],
                                                     "color_code": svc.clean(g("color_code")), "color": res["color"], "branch_id": None,
-                                                    "supplier_invoice_no": str(g("supplier_invoice_no") or "").strip() or None,
+                                                    "supplier": str(g("supplier") or "").strip() or None, "supplier_invoice_no": str(g("supplier_invoice_no") or "").strip() or None,
                                                     "supplier_invoice_date": _d(g("supplier_invoice_date")), "received_on": _d(g("received_on")) or _first_date(r[:cols["chassis_no"]]), "cost": _num(g("cost"))})
         results.append(res)
     return results

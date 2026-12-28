@@ -368,6 +368,22 @@ def _push_invoice_details(db, lead: Lead, inv: InvoiceDetail) -> None:
 def _d(v): return v.isoformat() if v else None
 
 
+def customer_block(db, lead: Lead, booking=None) -> dict:
+    """The basic customer details shown at the top of the Owner / GM / Admin / RTO customer file."""
+    from app.modules.leads.models import BikeModel
+    from app.modules.users.models import Branch
+    c = lead.customer
+    m = db.get(BikeModel, lead.model_id) if lead.model_id else None
+    b = db.get(Branch, lead.branch_id) if lead.branch_id else None
+    pba = db.get(AppUser, lead.assigned_user_id) if lead.assigned_user_id else None
+    return {"name": c.full_name, "phone": c.phone, "alt_phone": c.alt_phone, "email": c.email, "city": c.city, "pincode": c.pincode,
+            "enquiry_no": lead.enquiry_no, "enquiry_date": lead.enquiry_at.isoformat() if lead.enquiry_at else None,
+            "branch": b.name if b else None, "model": m.name if m else None, "color": lead.color,
+            "pba": pba.full_name if pba else None, "pba_login": pba.login_id if pba else None,
+            "stage": lead.enquiry_stage.value.replace("_", " ").title() if lead.enquiry_stage else None,
+            "booking_date": booking.created_at.isoformat() if booking and booking.created_at else None}
+
+
 def panel(db, lead: Lead) -> dict:
     ins, rto = get_case(db, InsuranceCase, lead.lead_id), get_case(db, RtoCase, lead.lead_id)
     appr, atw = get_case(db, OwnerApproval, lead.lead_id), get_case(db, AtwApproval, lead.lead_id)
@@ -375,6 +391,7 @@ def panel(db, lead: Lead) -> dict:
     booking = pay_svc.get_booking(db, lead.lead_id)
     inv = get_case(db, InvoiceDetail, lead.lead_id)
     return {
+        "customer": customer_block(db, lead, booking),
         "booking_no": booking.booking_no if booking else None,
         "insurance": None if not ins else {
             "status": ins.status, "policy_type": ins.policy_type,
@@ -445,3 +462,60 @@ def delivery_reminders(db, leads_query) -> list[dict]:
             .add_columns(OwnerApproval.delivery_date).order_by(OwnerApproval.delivery_date).all())
     return [{"lead_id": l.lead_id, "enquiry_no": l.enquiry_no, "customer_name": l.customer.full_name,
              "delivery_date": dd.isoformat(), "days_left": (dd - today).days} for l, dd in rows]
+
+
+def sales_file(db, lead: Lead) -> dict:
+    """What the sales side did with this customer (Owner / GM / Admin view): follow-up calls of the PBA and the CRE,
+    the opportunity status, test rides, quotations and the CRE's after-delivery feedback."""
+    from app.modules.final_review.models import FinalReview
+    from app.modules.leads.models import LeadFollowup, TestRide
+    from app.modules.quotations.models import Quotation, QuotationStatus
+    users = {u.user_id: u for u in db.query(AppUser).all()}
+    nm = lambda uid: users[uid].full_name if uid in users else None
+    rl = lambda uid: users[uid].role.value if uid in users else None
+    fus = (db.query(LeadFollowup).filter(LeadFollowup.lead_id == lead.lead_id)
+           .order_by(LeadFollowup.created_at.desc(), LeadFollowup.id.desc()).all())
+    now = now_ist()
+    calls = [{"when": _d(f.created_at), "by": nm(f.user_id), "role": rl(f.user_id), "reached": bool(f.contacted),
+              "disposition": f.disposition.name if f.disposition else None,
+              "outcome": (f.call_outcome or "").replace("_", " ").title() or None, "remark": (f.remark or "").strip() or None,
+              "customer_said": (f.customer_feedback or "").strip() or None,
+              "opportunity": f.opportunity.name if f.opportunity else None, "next": _d(f.next_followup_at)} for f in fus]
+    first = fus[-1].created_at if fus else None
+    last = fus[0].created_at if fus else None
+    nxt = lead.next_followup_at if lead.enquiry_stage not in (EnquiryStage.CLOSED, EnquiryStage.DELIVERED) else None   # nothing to chase any more
+    # first call within 3 hours of the lead reaching the PBA = green (the client's rule)
+    first_flag = None
+    if lead.enquiry_at:
+        first_at = lead.first_contact_at or first
+        first_flag = ("GREEN" if first_at and (first_at - lead.enquiry_at).total_seconds() <= 3 * 3600 else "RED") if first_at \
+            else ("RED" if (now - lead.enquiry_at).total_seconds() > 3 * 3600 else None)
+    rides = [{"when": _d(r.scheduled_at or r.created_at), "status": r.status.value if r.status else None,
+              "model": r.model.name if r.model else None, "color": r.color, "place": r.preferred_location, "slot": r.slot}
+             for r in db.query(TestRide).filter(TestRide.lead_id == lead.lead_id).order_by(TestRide.created_at.desc()).all()]
+    qs = []
+    for q in (db.query(Quotation).filter(Quotation.lead_id == lead.lead_id, Quotation.status != QuotationStatus.DRAFT)
+              .order_by(Quotation.created_at.desc()).all()):
+        qs.append({"no": q.quotation_no, "when": _d(q.created_at), "status": q.status.value if q.status else None,
+                   "by": nm(q.created_by_user_id), "model": q.model.name if q.model else None, "color": q.color,
+                   "on_road": float(q.on_road_price) if q.on_road_price is not None else None,
+                   "offered": float(q.discounted_price) if q.discounted_price is not None else None,
+                   "payment_type": q.payment_type, "down_payment": float(q.down_payment) if q.down_payment is not None else None,
+                   "engine_warranty_years": q.engine_warranty_years, "valid_until": _d(q.valid_until),
+                   "reg_type": q.hspr_registration_type.value if q.hspr_registration_type else None,
+                   "gives": [x for x, on in (("Studio helmet", q.acc_helmet), ("Parking cover", q.acc_parking_cover),
+                                              ("RSA 1 year", q.rsa_one_year)) if on],
+                   "emi": [{"months": e.tenure_months, "emi": float(e.monthly_emi) if e.monthly_emi is not None else None,
+                            "down": float(e.down_payment) if e.down_payment is not None else None,
+                            "roi": float(e.roi_percent) if e.roi_percent is not None else None} for e in q.emi_options]})
+    rv = db.query(FinalReview).filter(FinalReview.lead_id == lead.lead_id).first()
+    review = None if not rv else {"date": _d(rv.review_date), "status": (rv.status or "").replace("_", " ").title(),
+                                  "by": nm(rv.reviewed_by_user_id), "product": rv.product_satisfaction,
+                                  "experience": rv.customer_experience, "feedback": rv.customer_feedback,
+                                  "remarks": rv.cre_remarks, "attempts": rv.attempts}
+    return {"opportunity": lead.opportunity.name if lead.opportunity else None,
+            "calls": calls, "summary": {"total": len(calls), "pba": sum(1 for c in calls if c["role"] == "PBA"),
+                                         "cre": sum(1 for c in calls if c["role"] == "CRE"), "first_call": _d(first),
+                                         "last_call": _d(last), "days_since": (now.date() - last.date()).days if last else None,
+                                         "next": _d(nxt), "overdue": bool(nxt and nxt < now), "first_flag": first_flag},
+            "test_rides": rides, "quotations": qs, "review": review}

@@ -3,6 +3,7 @@ import re
 from collections import defaultdict
 
 from fastapi import HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.modules.users.models import Branch
@@ -58,7 +59,7 @@ def create_unit(db: Session, user, d: dict) -> StockUnit:
         raise HTTPException(409, f"Chassis {chassis} already exists ({where})")
     u = StockUnit(chassis_no=chassis, engine_no=clean(d.get("engine_no")) or None, model_code=clean(d.get("model_code")) or None,
                   model_name=name, family=family_of(name), color_code=clean(d.get("color_code")) or None, color=clean(d.get("color")),
-                  branch_id=bid, status="IN_STOCK", supplier_invoice_no=clean(d.get("supplier_invoice_no")) or None,
+                  branch_id=bid, status="IN_STOCK", supplier=clean(d.get("supplier")) or None, supplier_invoice_no=clean(d.get("supplier_invoice_no")) or None,
                   supplier_invoice_date=d.get("supplier_invoice_date"), received_on=d.get("received_on"), cost=d.get("cost"),
                   note=clean(d.get("note")) or None, created_by_user_id=user.user_id)
     db.add(u); db.flush()
@@ -66,13 +67,83 @@ def create_unit(db: Session, user, d: dict) -> StockUnit:
     return u
 
 
-def unit_dict(db_names: dict, u: StockUnit) -> dict:
-    """What a screen may see. Cost and NDP are deliberately NOT included."""
-    return {"id": u.id, "chassis_no": u.chassis_no, "engine_no": u.engine_no, "model_code": u.model_code, "model_name": u.model_name,
+def delivered_chassis_q(db: Session):
+    """Chassis numbers of bikes already handed over: the customer's invoice carries the chassis and the lead reached DELIVERED
+    (a lead is later moved on to CLOSED by the CRE review, so the stage history is checked too). Worked out each time - nothing stored."""
+    from app.modules.handoffs.models import InvoiceDetail
+    from app.modules.leads.models import EnquiryStage, Lead, StageHistory
+    gone = db.query(Lead.lead_id).filter(Lead.enquiry_stage == EnquiryStage.DELIVERED)
+    was = db.query(StageHistory.lead_id).filter(StageHistory.to_stage == "DELIVERED")
+    return db.query(InvoiceDetail.chassis_no).filter(or_(InvoiceDetail.lead_id.in_(gone), InvoiceDetail.lead_id.in_(was)))
+
+
+def not_delivered(db: Session, q):
+    """Leave delivered bikes out of a StockUnit query (they are no longer in the showroom)."""
+    return q.filter(~StockUnit.chassis_no.in_(delivered_chassis_q(db)))
+
+
+def delivery_info(db: Session, chassis: list) -> dict:
+    """chassis -> {customer, pba, lead_id} for those chassis numbers that were delivered."""
+    if not chassis:
+        return {}
+    from app.modules.handoffs.models import InvoiceDetail
+    from app.modules.leads.models import Customer, Lead
+    from app.modules.users.models import AppUser
+    ok = {r[0] for r in delivered_chassis_q(db).filter(InvoiceDetail.chassis_no.in_(chassis)).all()}
+    if not ok:
+        return {}
+    rows = (db.query(InvoiceDetail.chassis_no, Lead.lead_id, Customer.full_name, AppUser.full_name)
+            .join(Lead, Lead.lead_id == InvoiceDetail.lead_id).join(Customer, Customer.customer_id == Lead.customer_id)
+            .outerjoin(AppUser, AppUser.user_id == Lead.assigned_user_id).filter(InvoiceDetail.chassis_no.in_(list(ok))).all())
+    return {c: {"customer": cu, "pba": pb, "lead_id": lid} for c, lid, cu, pb in rows}
+
+
+def journey(db: Session, u: StockUnit) -> dict:
+    """Where one bike is on its way to the customer: In stock > At showroom > Allotted > Invoiced > Delivered.
+    Every date comes from something already recorded (stock events, the GM's allotment, the invoice, the delivery) - nothing is stored for this."""
+    from app.modules.handoffs.models import DeliveryRecord, InvoiceDetail
+    from app.modules.leads.models import Lead, StageHistory
+    from app.modules.stock_requests.models import StockRequest
+    d = {}
+    d["stock"] = u.received_on or (u.created_at.date() if u.created_at else None)
+    ev = (db.query(StockUnitEvent).filter(StockUnitEvent.unit_id == u.id, StockUnitEvent.to_branch_id.isnot(None))
+          .order_by(StockUnitEvent.created_at).first())
+    d["showroom"] = ev.created_at.date() if ev else (u.created_at.date() if u.branch_id is not None and u.created_at else None)
+    rq = (db.query(StockRequest).filter(StockRequest.unit_id == u.id, StockRequest.status == "ALLOCATED")
+          .order_by(StockRequest.decided_at.desc()).first())
+    d["allotted"] = rq.decided_at.date() if rq and rq.decided_at else None
+    inv = db.query(InvoiceDetail).filter(InvoiceDetail.chassis_no == u.chassis_no).first()
+    d["invoiced"] = (inv.invoice_date or (inv.created_at.date() if getattr(inv, "created_at", None) else None)) if inv else None
+    delivered = False
+    d["delivered"] = None
+    if inv:
+        lead = db.get(Lead, inv.lead_id)
+        sh = (db.query(StageHistory).filter(StageHistory.lead_id == inv.lead_id, StageHistory.to_stage == "DELIVERED")
+              .order_by(StageHistory.changed_at).first())
+        delivered = bool(sh) or (lead is not None and lead.enquiry_stage.value == "DELIVERED")
+        if delivered:
+            dr = db.query(DeliveryRecord).filter(DeliveryRecord.lead_id == inv.lead_id).first()
+            d["delivered"] = (dr.delivery_date if dr and dr.delivery_date else (sh.changed_at.date() if sh else None))
+    keys = [("stock", "In stock"), ("showroom", "At showroom"), ("allotted", "Allotted"), ("invoiced", "Invoiced"), ("delivered", "Delivered")]
+    reached = {"stock": True, "showroom": u.branch_id is not None or d["showroom"] is not None, "allotted": d["allotted"] is not None,
+               "invoiced": inv is not None, "delivered": delivered}
+    last = max(i for i, (k, _) in enumerate(keys) if reached[k])           # a step after a reached one is also done (e.g. sold without a stock request)
+    steps = []
+    for i, (k, label) in enumerate(keys):
+        state = "todo" if i > last else ("delivered" if (k == "delivered") else ("current" if i == last else "done"))
+        steps.append({"key": k, "label": label, "date": d[k].isoformat() if d[k] and i <= last else None, "state": state})
+    return {"steps": steps, "delivered": delivered}
+
+
+def unit_dict(db_names: dict, u: StockUnit, info: dict | None = None) -> dict:
+    """What the Stock page may see (Owner / GM / Admin only). NDP is deliberately NOT included.
+    info = the delivery details for this bike (customer + PBA), when it has been delivered."""
+    d = info or {}
+    return {"delivered": bool(d), "customer_name": d.get("customer"), "pba_name": d.get("pba"), "delivered_lead_id": d.get("lead_id"), **{"id": u.id, "chassis_no": u.chassis_no, "engine_no": u.engine_no, "model_code": u.model_code, "model_name": u.model_name,
             "family": u.family, "family_label": FAMILY_LABEL.get(u.family, u.family), "color_code": u.color_code, "color": u.color,
             "branch_id": u.branch_id, "location": db_names.get(u.branch_id, "Warehouse") if u.branch_id else "Warehouse", "status": u.status,
-            "supplier_invoice_no": u.supplier_invoice_no, "supplier_invoice_date": u.supplier_invoice_date, "received_on": u.received_on,
-            "lead_id": u.lead_id, "sold_at": u.sold_at, "note": u.note, "is_active": u.is_active}
+            "supplier": u.supplier, "cost": u.cost, "supplier_invoice_no": u.supplier_invoice_no, "supplier_invoice_date": u.supplier_invoice_date, "received_on": u.received_on,
+            "lead_id": u.lead_id, "sold_at": u.sold_at, "note": u.note, "is_active": u.is_active}}
 
 
 def summary(db: Session, branch_ids=None):
@@ -80,7 +151,7 @@ def summary(db: Session, branch_ids=None):
     branch_ids None = the whole dealership (warehouse + all showrooms); a list = just those showrooms (no warehouse)."""
     names = {b.branch_id: b.name for b in db.query(Branch).filter(Branch.is_active == True).all()}  # noqa: E712
     show = list(names) if branch_ids is None else [b for b in branch_ids if b in names]
-    q = db.query(StockUnit).filter(StockUnit.is_active == True, StockUnit.status == "IN_STOCK")  # noqa: E712
+    q = not_delivered(db, db.query(StockUnit).filter(StockUnit.is_active == True, StockUnit.status == "IN_STOCK"))  # noqa: E712
     fam = {}
     total = {"all": 0, "warehouse": 0, "showrooms": 0}
     per_branch = defaultdict(int)
@@ -122,7 +193,7 @@ def edit_unit(db: Session, user, unit_id: int, d: dict) -> StockUnit:
             if db.query(StockUnit).filter(StockUnit.chassis_no == c, StockUnit.id != u.id).first():
                 raise HTTPException(409, f"Chassis {c} already exists")
             changed.append(f"chassis {u.chassis_no} -> {c}"); u.chassis_no = c
-    for k in ("engine_no", "model_code", "color_code", "color", "supplier_invoice_no", "note"):
+    for k in ("engine_no", "model_code", "color_code", "color", "supplier", "supplier_invoice_no", "note"):
         if k in d and d[k] is not None and clean(d[k]) != (getattr(u, k) or ""):
             changed.append(f"{k} -> {clean(d[k])}"); setattr(u, k, clean(d[k]) or None if k != "color" else clean(d[k]))
     if d.get("model_name") is not None and clean(d["model_name"]) and clean(d["model_name"]) != u.model_name:

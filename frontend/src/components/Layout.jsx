@@ -107,6 +107,7 @@ const ICON_BY_LABEL = {
   'Deal': _i(<><circle cx="18" cy="18" r="3" /><circle cx="6" cy="6" r="3" /><path d="M6 21V9a9 9 0 0 0 9 9" /></>),
   'ATW': _i(<><path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z" /></>),
   'PBA Reports': _i(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /></>),
+  'Lead Reports': _i(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="16" y2="17" /></>),
   'CRE Reports': _i(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></>),
   'Final reviews': _i(<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />),
 }
@@ -115,8 +116,6 @@ const iconOf = (m) => ((m.icon?.type === ActivityIcon || m.icon?.type === UsersI
 const REQ_ITEM = { to: '/stock-requests', icon: <ActivityIcon w={18} h={18} />, label: 'Stock requests', live: true }
 const PRICE_ITEM = { to: '/pricing', icon: <ActivityIcon w={18} h={18} />, label: 'Price master', live: true }
 const SETTINGS_ITEM = { to: '/settings', icon: <SettingsIcon w={18} h={18} />, label: 'Settings', live: true }
-const KPI_ITEM = { to: '/owner/kpi', icon: <ActivityIcon w={18} h={18} />, label: 'KPI view', live: true }
-const FLOW_ITEM = { to: '/workflow', icon: <ActivityIcon w={18} h={18} />, label: 'Deal workflow', live: true }
 // PBA menu — matches the prototype. `live: true` items are wired routes;
 // the rest are shown for the complete look but marked "SOON".
 const PBA_MENU = [
@@ -128,7 +127,6 @@ const PBA_MENU = [
   {                   icon: <NavIco src="navbar/06-bookings.png"   w={18} h={18} alt="bookings"    />, label: 'Bookings'  },
   { to: '/invoices', icon: <NavIco src="navbar/08-invoices.png"   w={18} h={18} alt="invoices"    />, label: 'Invoices', live: true },
   { to: '/rto-status', icon: <ActivityIcon w={18} h={18} />, label: 'RTO', live: true },
-  FLOW_ITEM,
   {                   icon: <NavIco src="navbar/09-deliveries.png" w={18} h={18} alt="deliveries"  />, label: 'Deliveries'},
   { to: '/targets', icon: <NavIco src="navbar/10-targets.png"    w={18} h={18} alt="targets"     />, label: 'Targets', live: true },
   { to: '/stock-requests', icon: <ActivityIcon w={18} h={18} />, label: 'Stock', live: true },
@@ -137,8 +135,7 @@ const PBA_MENU = [
 ]
 
 // Admin menu
-const PBA_REPORT_ITEM = { to: '/gm/pba-reports', icon: <ActivityIcon w={18} h={18} />, label: 'PBA Reports', live: true }
-const CRE_REPORT_ITEM = { to: '/gm/cre-reports', icon: <ActivityIcon w={18} h={18} />, label: 'CRE Reports', live: true }
+const LEAD_REPORT_ITEM = { to: '/lead-reports', icon: <ActivityIcon w={18} h={18} />, label: 'Lead Reports', live: true }
 const ADMIN_MENU = [
   { to: '/owner/dashboard', icon: <ActivityIcon w={18} h={18} />, label: 'Dashboard', live: true },
   { to: '/admin',        icon: <UsersIcon w={20} h={18} />,  label: 'Users',        live: true },
@@ -148,11 +145,8 @@ const ADMIN_MENU = [
   { to: '/admin/sync-log', icon: <ActivityIcon w={18} h={18} />, label: 'Sync failures', live: true },
   { to: '/owner/report', icon: <ActivityIcon w={18} h={18} />, label: 'Owner report', live: true },
   { to: '/owner', icon: <ActivityIcon w={18} h={18} />, label: 'Approvals', live: true },
-  KPI_ITEM,
-  FLOW_ITEM,
   { to: '/accounts', icon: <ActivityIcon w={18} h={18} />, label: 'Accounts', live: true },
-  PBA_REPORT_ITEM,
-  CRE_REPORT_ITEM,
+  LEAD_REPORT_ITEM,
   { to: '/stock', icon: <ActivityIcon w={18} h={18} />, label: 'Stock', live: true },
   REQ_ITEM,
   PRICE_ITEM,
@@ -166,20 +160,18 @@ const STOCK_ITEM = { to: '/stock', icon: <ActivityIcon w={18} h={18} />, label: 
 const TARGET_ITEM = { to: '/targets', icon: <ActivityIcon w={18} h={18} />, label: 'Targets', live: true }
 const WA_ITEM = { to: '/whatsapp-settings', icon: <ActivityIcon w={18} h={18} />, label: 'WhatsApp links', live: true }
 const ACCOUNTS_ITEM = { to: '/accounts', icon: <ActivityIcon w={18} h={18} />, label: 'Accounts', live: true }
-const OWNER_MENU = [{ to: '/owner/dashboard', icon: <ActivityIcon w={18} h={18} />, label: 'Dashboard', live: true }, { to: '/owner', icon: <ActivityIcon w={18} h={18} />, label: 'Approvals', live: true }, { to: '/owner/report', icon: <ActivityIcon w={18} h={18} />, label: 'Owner report', live: true }, KPI_ITEM, FLOW_ITEM, ACCOUNTS_ITEM, PBA_REPORT_ITEM, CRE_REPORT_ITEM, STOCK_ITEM, REQ_ITEM, PRICE_ITEM, TARGET_ITEM, WA_ITEM, { to: '/settings', icon: <SettingsIcon w={18} h={18} />, label: 'Settings', live: true }]
+const OWNER_MENU = [{ to: '/owner/dashboard', icon: <ActivityIcon w={18} h={18} />, label: 'Dashboard', live: true }, { to: '/owner', icon: <ActivityIcon w={18} h={18} />, label: 'Approvals', live: true }, { to: '/owner/report', icon: <ActivityIcon w={18} h={18} />, label: 'Owner report', live: true }, ACCOUNTS_ITEM, LEAD_REPORT_ITEM, STOCK_ITEM, REQ_ITEM, PRICE_ITEM, TARGET_ITEM, WA_ITEM, { to: '/settings', icon: <SettingsIcon w={18} h={18} />, label: 'Settings', live: true }]
 const GM_MENU = [
   { to: '/gm', icon: <ActivityIcon w={18} h={18} />, label: 'Dashboard', live: true },
   { to: '/gm/report', icon: <ActivityIcon w={18} h={18} />, label: 'Report', live: true },
   TARGET_ITEM,
-  { ...FLOW_ITEM, label: 'Deal' },
   STOCK_ITEM,
   REQ_ITEM,
   PRICE_ITEM,
   { to: '/gm/rto', icon: <ActivityIcon w={18} h={18} />, label: 'RTO', live: true },
   { to: '/gm/atw', icon: <ActivityIcon w={18} h={18} />, label: 'ATW', live: true },
   { to: '/insurance', icon: <ActivityIcon w={18} h={18} />, label: 'Insurance', live: true },
-  { to: '/gm/pba-reports', icon: <ActivityIcon w={18} h={18} />, label: 'PBA Reports', live: true },
-  { to: '/gm/cre-reports', icon: <ActivityIcon w={18} h={18} />, label: 'CRE Reports', live: true },
+  { to: '/lead-reports', icon: <ActivityIcon w={18} h={18} />, label: 'Lead Reports', live: true },
   SETTINGS_ITEM,
 ]
 const RTO_MENU   = [{ to: '/rto',   icon: <ActivityIcon w={18} h={18} />, label: 'Registrations', live: true }, SETTINGS_ITEM]
@@ -194,9 +186,23 @@ const CRE_MENU = [
   { to: '/cre/test-rides', icon: <ActivityIcon w={18} h={18} />, label: 'Test rides', live: true },
   { to: '/final-reviews', icon: <ActivityIcon w={18} h={18} />, label: 'Final reviews', live: true },
   { to: '/insurance', icon: <ActivityIcon w={18} h={18} />, label: 'Insurance', live: true },
-  FLOW_ITEM,
   SETTINGS_ITEM,
 ]
+// Sidebar order the client asked for (every department): Dashboard, Targets, Approvals, Accounts, Stock, RTO, ATW, Insurance.
+// Back-office roles get these first, in this order, then their other pages. PBA / CRE keep their selling pages where they are and only
+// have the shared pages (Targets, Stock, RTO, Insurance...) put in this order among themselves.
+const ORDER = ['Dashboard', 'Targets', 'Approvals', 'Accounts', 'Stock', 'RTO', 'ATW', 'Insurance']
+const rank = (m) => { const i = ORDER.indexOf(m.label); return i < 0 ? 99 : i }
+function ordered(menu, role) {
+  if (!menu) return menu
+  if (role === 'PBA' || role === 'CRE') {
+    const slots = menu.map((m, i) => (rank(m) < 99 ? i : -1)).filter((i) => i >= 0)
+    const sorted = slots.map((i) => menu[i]).sort((a, b) => rank(a) - rank(b))
+    const out = [...menu]; slots.forEach((i, k) => { out[i] = sorted[k] }); return out
+  }
+  const first = menu.filter((m) => rank(m) < 99).sort((a, b) => rank(a) - rank(b))
+  return [...first, ...menu.filter((m) => rank(m) === 99)]
+}
 const MENU_BY_ROLE = { INSURANCE: INSURANCE_MENU, PBA: PBA_MENU, CRE: CRE_MENU, ADMIN: ADMIN_MENU, OWNER: OWNER_MENU, GM: GM_MENU, RTO: RTO_MENU }   // CRE uses the PBA screens
 // Slimmer sidebar on desktop (mobile drawer keeps its own width)
 const SIDEBAR_CSS = `
@@ -220,7 +226,7 @@ export default function Layout({ title, sub, back, children }) {
   const { user, logout, switchPba } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const MENU = MENU_BY_ROLE[user?.role] || null
+  const MENU = ordered(MENU_BY_ROLE[user?.role] || null, user?.role)
 
   // Desktop icon-only collapse — persisted across sessions.
   const [collapsed, setCollapsed] = useState(() => {
