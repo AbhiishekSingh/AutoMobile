@@ -12,6 +12,8 @@ import QuotationFunnelChart from './QuotationFunnelChart'
 import TestRidesChart from './TestRidesChart'
 import RatioGaugesChart from './RatioGaugesChart'
 import StockCard from '../stock/StockCard'
+import PerformanceOverviewChart from './PerformanceOverviewChart'
+import SalesOverviewChart from './SalesOverviewChart'
 import FinalReviewBanner from '../cre/FinalReviewBanner'
 
 const TREND_TILES = [
@@ -146,6 +148,9 @@ export default function DashboardPage() {
   //    undefined = still loading  → pass nothing (charts show loading spinner)
   //    null      = error/no data  → pass empty (charts show skeleton)
   //    object    = real data      → pass it through
+  const perfData = chartData === undefined ? undefined : chartData === null ? [] : chartData.performance_overview ?? []
+  const salesOverviewData = chartData === undefined ? undefined : chartData === null ? [] : chartData.sales_overview ?? []
+
   const trackerData  = chartData === undefined ? undefined
                      : chartData === null       ? []
                      : chartData.target_tracker ?? []
@@ -176,12 +181,24 @@ export default function DashboardPage() {
               ? (branch.branchName ? `${branch.branchName} · trends & activity` : 'Trends & activity at a glance')
               : 'Trends & activity at a glance'}>
       <FinalReviewBanner />
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginBottom: 16 }}>
-        <BranchFilter branch={branch} />
-        <select className="input" style={{ maxWidth: 180 }} value={period}
-                onChange={(e) => setPeriod(e.target.value)}>
-          {PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
-        </select>
+      <style>{`
+        .dash-compact .card-header{padding:10px 16px}
+        .dash-compact .card-header h3{font-size:14px}
+        .dash-compact .card-pad{padding:12px 16px}
+        .dash-compact .input{padding:7px 12px;font-size:13px}
+      `}</style>
+      <div className="dash-compact">
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', margin: '0 0 10px' }}>
+        <div style={{ fontWeight: 800, fontSize: 13, letterSpacing: '0.03em', color: '#1B2A3A' }}>
+          PERFORMANCE TRACKER
+        </div>
+        <div style={{ display: 'flex', gap: 10 }}>
+          <BranchFilter branch={branch} />
+          <select className="input" style={{ maxWidth: 180 }} value={period}
+                  onChange={(e) => setPeriod(e.target.value)}>
+            {PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+          </select>
+        </div>
       </div>
 
       {err && (
@@ -193,86 +210,46 @@ export default function DashboardPage() {
 
       {data && (
         <>
-          {/* ── Performance Tracker + Today's ── */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr) 1.15fr', gap: 16, marginBottom: 22 }}>
-            <div style={{
-              gridColumn: 'span 4', fontWeight: 800, fontSize: 13, letterSpacing: '0.02em',
-              color: '#1B2A3A', paddingLeft: 2, marginBottom: 16,
-            }}>
-              PERFORMANCE TRACKER
-            </div>
-            <div style={{
-              fontWeight: 800, fontSize: 13, letterSpacing: '0.02em',
-              color: '#1B2A3A', paddingLeft: 2, marginBottom: 16,
-            }}>
-              TODAY&apos;S
-            </div>
-
-            {TREND_TILES.map((t) => (
-              <div key={t.key} className="card" style={{ marginBottom: 0 }}>
-                <div className="card-pad" style={{
-                  paddingTop: 16, paddingBottom: 25, height: '100%',
-                  display: 'flex', flexDirection: 'column', justifyContent: 'space-between',
-                }}>
+          {/* ── Row 1: four period tiles | divider | two "today" tiles — all the same card ── */}
+          {(() => {
+            const Tile = ({ t, sub }) => (
+              <div className="card" style={{ marginBottom: 0 }}>
+                <div className="card-pad" style={{ padding: '12px 14px', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 8 }}>
+                  <div style={{ color: 'var(--muted)', fontWeight: 800, fontSize: 10.5, letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>{t.label}</div>
                   <div>
-                    <div style={{ color: 'var(--muted)', fontWeight: 800, fontSize: 11.5, letterSpacing: '0.04em' }}>
-                      {t.label}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <div style={{ fontSize: 26, fontWeight: 800, color: '#1B2A3A', lineHeight: 1.1 }}>{data[t.key] ?? 0}</div>
+                      <div style={{ width: 40, height: 40, minWidth: 40, borderRadius: '50%', background: t.accentLight, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        {t.icon}
+                      </div>
                     </div>
-                    <div style={{
-                      width: 52, height: 52, borderRadius: '50%', background: t.accentLight,
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      margin: '20px 0 16px',
-                    }}>
-                      {t.icon}
-                    </div>
-                    <div style={{ fontSize: 30, fontWeight: 800, color: '#1B2A3A' }}>
-                      {data[t.key] ?? 0}
-                    </div>
+                    {sub && <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>{sub}</div>}
                   </div>
-                  <div style={{ height: 3, borderRadius: 2, background: t.accent, marginTop: 12 }} />
+                  <div style={{ height: 3, borderRadius: 3, background: t.accent }} />
                 </div>
               </div>
-            ))}
+            )
+            const cap = { fontWeight: 800, fontSize: 10.5, letterSpacing: '0.05em', color: '#94A3B8', margin: '0 0 5px 2px' }
+            return (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr)) 1px repeat(2, minmax(0,1fr))', gap: '0 12px', marginBottom: 14 }}>
+                <div style={{ ...cap, gridColumn: '1 / 5' }}>THIS PERIOD</div>
+                <div />
+                <div style={{ ...cap, gridColumn: '6 / 8' }}>TODAY</div>
+                {TREND_TILES.map((t) => <Tile key={t.key} t={t} />)}
+                <div style={{ background: '#DFE6EE' }} />
+                {ACTIVITY_TILES.map((t) => <Tile key={t.key} t={t} sub={t.sub} />)}
+              </div>
+            )
+          })()}
 
-            {/* ── Today's cards ── */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {ACTIVITY_TILES.map((t) => (
-                <div key={t.key} className="card" style={{ marginBottom: 0, flex: 1, display: 'flex' }}>
-                  <div className="card-pad" style={{
-                    display: 'flex', alignItems: 'center', gap: 14, width: '100%',
-                  }}>
-                    <div style={{
-                      width: 44, height: 44, minWidth: 44, borderRadius: '50%', background: t.accentLight,
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    }}>
-                      {t.icon}
-                    </div>
-                    <div>
-                      <div style={{ color: 'var(--muted)', fontWeight: 700, fontSize: 10, letterSpacing: '0.03em' }}>
-                        {t.label}
-                      </div>
-                      <div style={{ fontSize: 25, fontWeight: 800, color: t.accent, marginTop: 2 }}>
-                        {data[t.key] ?? 0}
-                      </div>
-                      <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 1 }}>{t.sub}</div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+          {/* ── Row 2: Performance Overview · Total Sales Overview ── */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 12, marginBottom: 12, alignItems: 'stretch' }}>
+            {perfData === undefined ? <div className="card"><div className="card-header"><h3 style={{ margin: 0 }}>Performance Overview</h3></div><div className="card-pad" style={{ display: 'flex', justifyContent: 'center', padding: '60px 0' }}><Loading /></div></div> : <PerformanceOverviewChart data={perfData} />}
+            {salesOverviewData === undefined ? <div className="card"><div className="card-header"><h3 style={{ margin: 0 }}>Total Sales Overview</h3></div><div className="card-pad" style={{ display: 'flex', justifyContent: 'center', padding: '60px 0' }}><Loading /></div></div> : <SalesOverviewChart data={salesOverviewData} />}
           </div>
 
-          {/* ── Target Achievement rings ── */}
-          {/* <div className="card" style={{ marginTop: 16 }}>
-            <div className="card-header"><h3>Target Achievement</h3></div>
-            <div className="card-pad" style={{ display: 'flex', gap: 48, justifyContent: 'center', flexWrap: 'wrap' }}>
-              <Ring pct={data.total_target_ratio}  label="Overall Target"          color="#2563EB" />
-              <Ring pct={data.td_completed_ratio}  label="Test Drives Completed"   color="#059669" />
-            </div>
-          </div> */}
-
           {/* ── Test Rides + Target / TD ratios (from /pba/dashboard, follow the period) ── */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
             <TestRidesChart
               completed={data.test_rides_completed ?? 0}
               scheduled={data.test_rides_scheduled ?? 0}
@@ -289,40 +266,25 @@ export default function DashboardPage() {
             />
           </div>
 
-          <StockCard params={branch.params} />
-
-          {/* ── Charts row ── */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginTop: 5 }}>
-            {/* ✅ FIX: show a mini spinner inside the card while chartData is loading */}
-            {trackerData === undefined ? (
-              <div className="card">
-                <div className="card-header">
-                  <h3 style={{ margin: 0 }}>Target Tracker – Achievements</h3>
-                </div>
-                <div className="card-pad" style={{ display: 'flex', justifyContent: 'center', padding: '60px 0' }}>
-                  <Loading />
-                </div>
-              </div>
-            ) : (
-              <TargetTrackerChart data={trackerData} />
-            )}
-
-            {salesData === undefined ? (
-              <div className="card">
-                <div className="card-header">
-                  <h3 style={{ margin: 0 }}>Total Sales of Vehicles</h3>
-                </div>
-                <div className="card-pad" style={{ display: 'flex', justifyContent: 'center', padding: '60px 0' }}>
-                  <Loading />
-                </div>
-              </div>
-            ) : (
-              <TotalSalesChart data={salesData} />
-            )}
+          {/* ── Row 4: Target Tracker · Total Sales of Vehicles ── */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 12, marginBottom: 12, alignItems: 'stretch' }}>
+            {trackerData === undefined ? <div className="card"><div className="card-header"><h3 style={{ margin: 0 }}>Target Tracker – Achievements</h3></div><div className="card-pad" style={{ display: 'flex', justifyContent: 'center', padding: '60px 0' }}><Loading /></div></div> : <TargetTrackerChart data={trackerData} />}
+            {salesData === undefined ? <div className="card"><div className="card-header"><h3 style={{ margin: 0 }}>Total Sales of Vehicles</h3></div><div className="card-pad" style={{ display: 'flex', justifyContent: 'center', padding: '60px 0' }}><Loading /></div></div> : <TotalSalesChart data={salesData} />}
           </div>
 
+          {/* ── Target Achievement rings ── */}
+          {/* <div className="card" style={{ marginTop: 16 }}>
+            <div className="card-header"><h3>Target Achievement</h3></div>
+            <div className="card-pad" style={{ display: 'flex', gap: 48, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <Ring pct={data.total_target_ratio}  label="Overall Target"          color="#2563EB" />
+              <Ring pct={data.td_completed_ratio}  label="Test Drives Completed"   color="#059669" />
+            </div>
+          </div> */}
+
+          <StockCard params={branch.params} />
+
           {/* ── Charts row 2 — SLA & Lead Source ── */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginTop: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
             {slaData === undefined ? (
               <div className="card">
                 <div className="card-header"><h3 style={{ margin: 0 }}>SLA Compliance</h3></div>
@@ -347,7 +309,7 @@ export default function DashboardPage() {
           </div>
 
           {/* ── Charts row 3 — Lost Reasons & Quotation Funnel ── */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginTop: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
             {lostReasonsData === undefined ? (
               <div className="card">
                 <div className="card-header"><h3 style={{ margin: 0 }}>Top Lost Reasons</h3></div>
@@ -372,6 +334,7 @@ export default function DashboardPage() {
           </div>
         </>
       )}
+      </div>
     </Layout>
   )
 }

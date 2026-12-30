@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -13,6 +13,7 @@ from app.modules.leads.models import (BikeModel, Customer, Disposition,
                                       SLAFlag, StageHistory, TestRide, TestRideStatus,
                                       EnquiryStage, LeadModelInterest)
 from app.modules.handoffs.service import ensure_insurance_case, is_booking_done
+from app.modules.leads.future import future_apply, future_clear
 from app.modules.leads.callbacks import (CHOICES, missing_call_details, needs_call_details,
                                          update_callback_reminder)
 from app.modules.leads.schemas import (CustomerListResponse, CustomerLookup,
@@ -117,6 +118,68 @@ def pipeline(branch_id: int | None = None, date_from: str | None = None, date_to
         q = bucket_filter(_date_range(scope(db.query(func.count(Lead.lead_id)), user, branch_id), date_from, date_to), key, db)
         out.append({"key": key, "label": label, "count": q.scalar() or 0})
     return out
+
+
+# ---- Follow-up cards on the Leads screen (Today's / Pending / Completed / Overdue) ----
+FU_KINDS = ("today", "pending", "completed", "overdue")
+
+
+def _fu_slots(db, user, branch_id, date_from, date_to):
+    from datetime import date as _d
+    from app.modules.owner import followups as fu
+    s = datetime.combine(_d.fromisoformat(date_from), datetime.min.time()) if date_from else datetime(2000, 1, 1)
+    e = datetime.combine(_d.fromisoformat(date_to) + timedelta(days=1), datetime.min.time()) if date_to else datetime(2100, 1, 1)
+    ids = scope(db.query(Lead.lead_id), user, branch_id)
+    return fu.slots_for(db, ids, s, e), fu
+
+
+def _fu_pick(slots, kind, today):
+    if kind == "today": return [x for x in slots if x["due"] == today]
+    if kind == "pending": return [x for x in slots if x["status"] == "PENDING" and x["due"] > today]
+    if kind == "completed": return [x for x in slots if x["status"] in ("DONE_ON_TIME", "DONE_LATE")]
+    return [x for x in slots if x["status"] == "OVERDUE"]
+
+
+@router.get("/leads/followup-cards", dependencies=[Depends(require_roles(*READ_ROLES))])
+def followup_cards(branch_id: int | None = None, date_from: str | None = None, date_to: str | None = None,
+                   user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    try:
+        slots, _ = _fu_slots(db, user, branch_id, date_from, date_to)
+    except ValueError:
+        raise HTTPException(400, "Dates must be YYYY-MM-DD")
+    today = now_ist().date()
+    return {k: len(_fu_pick(slots, k, today)) for k in FU_KINDS}
+
+
+@router.get("/leads/followup-list", dependencies=[Depends(require_roles(*READ_ROLES))])
+def followup_list(kind: str, search: str | None = None, page: int = 1, page_size: int = 10, branch_id: int | None = None,
+                  date_from: str | None = None, date_to: str | None = None,
+                  user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    if kind not in FU_KINDS:
+        raise HTTPException(400, "Unknown follow-up type")
+    try:
+        slots, _ = _fu_slots(db, user, branch_id, date_from, date_to)
+    except ValueError:
+        raise HTTPException(400, "Dates must be YYYY-MM-DD")
+    today = now_ist().date()
+    rows = _fu_pick(slots, kind, today)
+    cust = {c.customer_id: c for c in db.query(Customer).filter(Customer.customer_id.in_({x["lead"].customer_id for x in rows} or {-1})).all()}
+    opp = {o.id: o.name for o in db.query(OpportunityStatus).all()}
+    t = (search or "").strip().lower()
+    if t:
+        rows = [x for x in rows if t in (cust[x["lead"].customer_id].full_name or "").lower() or t in (cust[x["lead"].customer_id].phone or "")
+                or t in (x["lead"].enquiry_no or "").lower()]
+    rows.sort(key=lambda x: x["due"], reverse=(kind in ("completed",)))
+    total = len(rows)
+    page = max(1, page); page_size = max(1, min(page_size, 100))
+    out = []
+    for x in rows[(page - 1) * page_size: page * page_size]:
+        l, c, f, st = x["lead"], cust[x["lead"].customer_id], x["done"], x["setter"]
+        out.append({"lead_id": l.lead_id, "enquiry_no": l.enquiry_no, "customer_name": c.full_name, "contact_masked": mask_phone(c.phone),
+                    "model_name": l.model.name if l.model else None, "opportunity_status": opp.get(l.opportunity_status_id),
+                    "due": x["due"].isoformat(), "status": x["status"], "days_over": (today - x["due"]).days if x["status"] == "OVERDUE" else None,
+                    "done_at": f.created_at.isoformat() if f else None, "last_note": ((st.remark if st else None) or "")[:90] or None})
+    return {"kind": kind, "total": total, "page": page, "page_size": page_size, "rows": out}
 
 
 @router.get("/leads", response_model=LeadListResponse,
@@ -442,6 +505,7 @@ def update_lead(lead_id: int, body: LeadUpdate, user: AppUser = Depends(get_curr
         if data["disposition_id"] != lead.current_disposition_id:
             _require_listed(db, Disposition, data["disposition_id"], "Follow-up Disposition")
         lead.current_disposition_id = data["disposition_id"]
+        future_clear(db, lead, data["disposition_id"])    # moved away from Future customer -> active again
     if "enquiry_stage" in data and data["enquiry_stage"]:
         # Only OPEN <-> CLOSED can be done by hand. Booked and later stages
         # belong to the system (leads/stages.py); a same-value re-save is a no-op.
@@ -534,6 +598,8 @@ def add_followup(lead_id: int, body: FollowupCreate,
     if body.test_ride_interest:
         lead.test_ride_interest = body.test_ride_interest.upper()
 
+    # ---- Future customer: needs the planned buying month; any other follow-up ends the wait ----
+    future_on = future_apply(db, lead, disp, body.future_buy_month, body.future_buy_year)
     db.add(LeadFollowup(lead_id=lead_id, user_id=user.user_id, remark=body.remark,
                         contacted=body.contacted, disposition_id=body.disposition_id,
                         opportunity_status_id=body.opportunity_status_id,
@@ -660,11 +726,109 @@ def list_customers(user: AppUser = Depends(get_current_user), db: Session = Depe
     return CustomerListResponse(total=total, page=page, page_size=page_size, rows=rows)
 
 
+def _history_query(db, user, source, branch_id, search, date_from, date_to, user_id, role):
+    """Every saved follow-up (PBA and CRE) on the leads this user may see, newest first."""
+    if source and source not in ("WALKIN", "CSV"):
+        raise HTTPException(400, "source must be WALKIN or CSV")
+    if role and role not in ("PBA", "CRE"):
+        raise HTTPException(400, "role must be PBA or CRE")
+    q = (scope(db.query(LeadFollowup).join(Lead, Lead.lead_id == LeadFollowup.lead_id).join(Customer, Customer.customer_id == Lead.customer_id),
+               user, branch_id)
+         .join(AppUser, AppUser.user_id == LeadFollowup.user_id))
+    if source:
+        q = q.filter(Lead.source == LeadSource[source])
+    if date_from:
+        q = q.filter(LeadFollowup.created_at >= datetime.combine(date_from, datetime.min.time()))
+    if date_to:
+        q = q.filter(LeadFollowup.created_at < datetime.combine(date_to, datetime.min.time()) + timedelta(days=1))
+    if search and search.strip():
+        like = f"%{search.strip()}%"
+        q = q.filter(Customer.full_name.ilike(like) | Customer.phone.ilike(like) | Lead.enquiry_no.ilike(like))
+    return q
+
+
+def _history_row(f, with_phone):
+    l = f.lead
+    return {"id": f.id, "lead_id": l.lead_id, "enquiry_no": l.enquiry_no, "customer": l.customer.full_name,
+            "mobile": l.customer.phone if with_phone else mask_phone(l.customer.phone),
+            "updated_at": f.created_at, "by_id": f.user_id, "by": f.user.full_name if f.user else None,
+            "by_role": f.user.role.value if f.user else None,
+            "status": f.opportunity.name if f.opportunity else None, "disposition": f.disposition.name if f.disposition else None,
+            "remark": f.remark, "call_outcome": f.call_outcome, "customer_feedback": f.customer_feedback,
+            "next_followup_at": f.next_followup_at, "source": l.source.value}
+
+
+@router.get("/followups/history", dependencies=[Depends(require_roles("CRE", "OWNER", "GM", "ADMIN"))])
+def followup_history(user: AppUser = Depends(get_current_user), db: Session = Depends(get_db),
+                     source: str | None = None, branch_id: int | None = None, search: str | None = None,
+                     date_from: date | None = None, date_to: date | None = None,
+                     user_id: int | None = None, bucket: str = "all", page: int = 1, page_size: int = 20):
+    """Updates history: one row per saved follow-up (PBA or CRE), newest first. bucket: all | today | pba | cre."""
+    if bucket not in ("all", "today", "pba", "cre"):
+        raise HTTPException(400, "bucket must be all, today, pba or cre")
+    base = _history_query(db, user, source, branch_id, search, date_from, date_to, user_id, None)
+    day0 = datetime.combine(now_ist().date(), datetime.min.time())
+    counts = {"all": base.count(), "today": base.filter(LeadFollowup.created_at >= day0).count(),
+              "pba": base.filter(AppUser.role == "PBA").count(), "cre": base.filter(AppUser.role == "CRE").count()}
+    people = [{"user_id": u, "name": n, "role": r.value} for u, n, r in
+              base.with_entities(AppUser.user_id, AppUser.full_name, AppUser.role).distinct().order_by(AppUser.full_name).all()]
+    q = base
+    if user_id:
+        q = q.filter(LeadFollowup.user_id == user_id)
+    if bucket == "today":
+        q = q.filter(LeadFollowup.created_at >= day0)
+    elif bucket in ("pba", "cre"):
+        q = q.filter(AppUser.role == bucket.upper())
+    total = q.count()
+    page, page_size = max(page, 1), min(max(page_size, 1), 100)
+    rows = q.order_by(LeadFollowup.created_at.desc(), LeadFollowup.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    return {"total": total, "page": page, "page_size": page_size, "counts": counts, "people": people,
+            "rows": [_history_row(f, True) for f in rows]}
+
+
+@router.get("/followups/history/export", dependencies=[Depends(require_roles("CRE", "OWNER", "GM", "ADMIN"))])
+def followup_history_export(user: AppUser = Depends(get_current_user), db: Session = Depends(get_db),
+                            source: str | None = None, branch_id: int | None = None, search: str | None = None,
+                            date_from: date | None = None, date_to: date | None = None,
+                            user_id: int | None = None, bucket: str = "all"):
+    """The same list as an Excel file (up to 20,000 rows)."""
+    from io import BytesIO
+    from fastapi.responses import StreamingResponse
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    q = _history_query(db, user, source, branch_id, search, date_from, date_to, user_id, None)
+    if user_id:
+        q = q.filter(LeadFollowup.user_id == user_id)
+    if bucket == "today":
+        q = q.filter(LeadFollowup.created_at >= datetime.combine(now_ist().date(), datetime.min.time()))
+    elif bucket in ("pba", "cre"):
+        q = q.filter(AppUser.role == bucket.upper())
+    wb = Workbook(); ws = wb.active; ws.title = "Follow-up history"
+    head = ["Updated at", "Enquiry no", "Customer", "Mobile", "Source", "Updated by", "Role", "Status", "Disposition", "Remark",
+            "Call outcome", "Customer feedback", "Next follow-up"]
+    ws.append(head)
+    for c in ws[1]:
+        c.font = Font(bold=True)
+    for f in q.order_by(LeadFollowup.created_at.desc(), LeadFollowup.id.desc()).limit(20000).all():
+        r = _history_row(f, True)
+        ws.append([r["updated_at"].strftime("%d-%m-%Y %H:%M") if r["updated_at"] else "", r["enquiry_no"], r["customer"], r["mobile"],
+                   "Walkin" if r["source"] == "WALKIN" else "LeadSquare", r["by"], r["by_role"], r["status"] or "", r["disposition"] or "",
+                   r["remark"] or "", r["call_outcome"] or "", r["customer_feedback"] or "",
+                   r["next_followup_at"].strftime("%d-%m-%Y %H:%M") if r["next_followup_at"] else ""])
+    for col, w in zip("ABCDEFGHIJKLM", (17, 14, 22, 14, 11, 18, 7, 18, 20, 40, 18, 30, 17)):
+        ws.column_dimensions[col].width = w
+    buf = BytesIO(); wb.save(buf); buf.seek(0)
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": 'attachment; filename="follow-up-history.xlsx"'})
+
+
 @router.get("/followups", response_model=FollowupListResponse,
             dependencies=[Depends(require_roles(*READ_ROLES))])
 def list_followups(user: AppUser = Depends(get_current_user), db: Session = Depends(get_db),
                    bucket: str = "all", search: str | None = None,
-                   page: int = 1, page_size: int = 10, branch_id: int | None = None):
+                   page: int = 1, page_size: int = 10, branch_id: int | None = None, source: str | None = None):
+    if source and source not in ("WALKIN", "CSV"):
+        raise HTTPException(400, "source must be WALKIN or CSV")
     now = now_ist()
     day_start = datetime(now.year, now.month, now.day)
     day_end = day_start + timedelta(days=1)
@@ -672,6 +836,8 @@ def list_followups(user: AppUser = Depends(get_current_user), db: Session = Depe
     def base():
         q = scope(db.query(Lead).join(Customer), user, branch_id).filter(
             Lead.next_followup_at.isnot(None))
+        if source:
+            q = q.filter(Lead.source == LeadSource[source])
         return q
 
     counts = {
@@ -706,10 +872,11 @@ def list_followups(user: AppUser = Depends(get_current_user), db: Session = Depe
     return FollowupListResponse(total=total, page=page, page_size=page_size, counts=counts, rows=[dict(
         lead_id=l.lead_id, enquiry_no=l.enquiry_no, customer_name=l.customer.full_name,
         contact_masked=mask_phone(l.customer.phone),
+        contact=l.customer.phone if user.role.value in ("CRE", "OWNER", "GM", "ADMIN") else None,   # full number for CRE / management; PBA keeps the masked one
         model_name=l.model.name if l.model else None,
         opportunity_status=l.opportunity.name if l.opportunity else None,
         disposition=l.current_disposition.name if l.current_disposition else None,
-        next_followup_at=l.next_followup_at,
+        next_followup_at=l.next_followup_at, source=l.source.value,
         sla_flag=lead_sla(l)[1], sla_state=lead_sla(l)[0],
         bucket=bucket_of(l)) for l in rows])
 

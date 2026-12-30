@@ -186,7 +186,54 @@ def charts(
         for s in QuotationStatus
     ]
 
+    # ── 7. Performance Overview (line chart) ────────────────────────────────
+    # The four tracker numbers (open bookings / booked / invoiced / delivered) spread over the period, by the day the
+    # enquiry came in - so the points add up to the tiles above. today/week: the last 7 days; month: 5-day
+    # steps; year: months. Points still in the future are left out.
+    from datetime import datetime, timedelta
+    from app.core.database import now_ist
+    from app.modules.leads.stages import delivered_condition, invoiced_condition, open_booking_condition
+    now = now_ist()
+    if period in ("today", "week"):
+        d0 = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=6)     # the last 7 days, today last
+        edges = [d0 + timedelta(days=i) for i in range(8)]
+    elif period == "month":
+        m0 = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        edges = [m0 + timedelta(days=i) for i in range(0, 31, 5)] + [period_end]
+        edges = [e for e in edges if e <= period_end]
+    else:
+        y0 = period_start
+        edges = [y0.replace(month=m) for m in range(1, 13)] + [period_end]
+    def _lab(a):
+        return a.strftime("%b") if period == "year" else f"{a.day} {a.strftime('%b')}"
+    conds = [("open_bookings", open_booking_condition()), ("booked", sold_condition(db)),
+             ("invoiced", invoiced_condition(db)), ("delivered", delivered_condition(db))]
+    perf_points = []
+    for a, b in zip(edges[:-1], edges[1:]):
+        if a > now:
+            break
+        row = {"label": _lab(a)}
+        for key, cond in conds:
+            row[key] = (scope(db.query(func.count(Lead.lead_id)), user, branch_id)
+                        .filter(Lead.enquiry_at >= a, Lead.enquiry_at < b).filter(cond).scalar() or 0)
+        perf_points.append(row)
+
+    # ── 8. Total Sales Overview (line chart): bookings made vs monthly target, last 6 months ─────────────
+    sales_overview = []
+    first = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    for k in range(5, -1, -1):
+        y, m = first.year, first.month - k
+        while m <= 0:
+            y, m = y - 1, m + 12
+        a = datetime(y, m, 1)
+        b = datetime(y + (m == 12), 1 if m == 12 else m + 1, 1)
+        t = tgt.period_targets(db, user, branch_id, "month", a, b)
+        got = sum(tgt.booked_by_model(db, user, branch_id, a, b).values())
+        sales_overview.append({"label": a.strftime("%b"), "target": sum(t.values()) if t else None, "achieved": got})
+
     return {
+        "performance_overview": perf_points,
+        "sales_overview": sales_overview,
         "target_tracker": target_tracker,
         "total_sales": totals,
         "sla_compliance": sla_compliance,

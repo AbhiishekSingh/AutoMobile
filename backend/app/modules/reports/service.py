@@ -66,11 +66,11 @@ def _branch(q, branch_id):
 
 
 # ---------------------------------------------------------------- hand-over speed per branch
-HOPS = (("insurance", "BOOKED", "INSURANCE_DONE"), ("rto", "INSURANCE_DONE", "RTO_DONE"), ("delivery", "RTO_DONE", "DELIVERED"))
+HOPS = (("insurance", "INVOICED", "INSURANCE_DONE"), ("rto", "INSURANCE_DONE", "RTO_DONE"), ("delivery", "RTO_DONE", "DELIVERED"))
 
 
 def _hops(db, start, end, branch_id):
-    stages = {"BOOKED", "INSURANCE_DONE", "RTO_DONE", "DELIVERED"}
+    stages = {"INVOICED", "INSURANCE_DONE", "RTO_DONE", "DELIVERED"}
     q = db.query(StageHistory.lead_id, StageHistory.to_stage, func.min(StageHistory.changed_at), Lead.branch_id) \
         .join(Lead, Lead.lead_id == StageHistory.lead_id).filter(StageHistory.to_stage.in_(stages))
     q = _branch(q, branch_id)
@@ -412,9 +412,10 @@ def lead_journey(db, lead_id):
         flag = ("green" if (ini.decided_at - ini.requested_at).total_seconds() < 86400 else "amber", f"Owner decided in {_dur(ini.requested_at, ini.decided_at)}")
     add("booked", "Booked and paid", bool(book), book.created_at if book else None,
         (f"{book.booking_no} · paid {_inr(paid)}" if book else ""), (f"Balance {_inr(bal)} pending" if book and bal is not None and bal > 0 else ""), flag)
+    add("invoice", "Invoice", "INVOICED" in first, first.get("INVOICED"), (f"Invoice {inv.invoice_no}" if inv and inv.invoice_no else ""), "", target=1)
     ins_ok = bool(ins and ins.completed_at) or "INSURANCE_DONE" in first
     ins_when = (ins.completed_at if ins and ins.completed_at else first.get("INSURANCE_DONE"))
-    ref = (ini.decided_at if ini and ini.decided_at else (book.created_at if book else None))
+    ref = first.get("INVOICED") or (ini.decided_at if ini and ini.decided_at else (book.created_at if book else None))
     add("insurance", "Insurance", ins_ok, ins_when, "Done" if ins_ok else "", "",
         (("green" if (ins_when - ref).total_seconds() / 86400 <= HOP_DAYS["insurance"] else "amber", f"Took {_dur(ref, ins_when)}") if ins_ok and ref else None),
         target=HOP_DAYS["insurance"])
@@ -423,13 +424,12 @@ def lead_journey(db, lead_id):
         (f"{fin.status.title()}" if fin else ""), (fin.remark or "") if fin and fin.status == "REJECTED" else "", None, target=1)
     rto_ok = bool(rto and rto.status == "REGISTERED") or "RTO_DONE" in first
     add("rto", "RTO", rto_ok, first.get("RTO_DONE"), (f"Registration {rto.registration_no}" if rto and rto.registration_no else ("Done" if rto_ok else "")), "", target=HOP_DAYS["rto"])
-    add("invoice", "Invoice", "INVOICED" in first, first.get("INVOICED"), (f"Invoice {inv.invoice_no}" if inv and inv.invoice_no else ""), "", target=1)
     add("delivery", "Delivery", "DELIVERED" in first, first.get("DELIVERED"), ("Delivered" if "DELIVERED" in first else
         (f"Promised {rto.delivery_date:%d %b}" if rto and rto.delivery_date else "")), "", target=HOP_DAYS["delivery"])
 
     # a step is done if a LATER step is already done (an old file may miss the earlier record)
     if book:
-        post = [s for s in steps if s["key"] in ("insurance", "final", "rto", "invoice", "delivery")]
+        post = [s for s in steps if s["key"] in ("invoice", "insurance", "final", "rto", "delivery")]
         last = max((i for i, s in enumerate(post) if s["done"]), default=-1)
         for s in (post[:last] if last >= 0 else []):
             if not s["done"]:

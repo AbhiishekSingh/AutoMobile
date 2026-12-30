@@ -3,7 +3,7 @@ import re
 from collections import defaultdict
 
 from fastapi import HTTPException
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.modules.users.models import Branch
@@ -133,6 +133,51 @@ def journey(db: Session, u: StockUnit) -> dict:
         state = "todo" if i > last else ("delivered" if (k == "delivered") else ("current" if i == last else "done"))
         steps.append({"key": k, "label": label, "date": d[k].isoformat() if d[k] and i <= last else None, "state": state})
     return {"steps": steps, "delivered": delivered}
+
+
+def showroom(db: Session, branch_ids: list) -> dict:
+    """The bikes at a showroom for the PBA / CRE 'Stock at showroom' card: model, colour, chassis, engine and where each one is -
+    In stock, Allotted (held for a customer), Invoiced (invoiced, not yet handed over) or Delivered this month - with the customer."""
+    from datetime import datetime
+    from app.modules.handoffs.models import InvoiceDetail
+    from app.modules.leads.models import Customer, EnquiryStage, Lead, StageHistory
+    from app.modules.stock_requests.models import StockRequest
+    from app.core.database import now_ist
+    units = db.query(StockUnit).filter(StockUnit.is_active == True, StockUnit.branch_id.in_(branch_ids or [-1])).all()  # noqa: E712
+    ids = [u.id for u in units]
+    chas = [u.chassis_no for u in units]
+    def cust(lead_ids):
+        if not lead_ids:
+            return {}
+        return {lid: n for lid, n in db.query(Lead.lead_id, Customer.full_name).join(Customer, Customer.customer_id == Lead.customer_id).filter(Lead.lead_id.in_(list(lead_ids))).all()}
+    inv = {c: lid for c, lid in db.query(InvoiceDetail.chassis_no, InvoiceDetail.lead_id).filter(InvoiceDetail.chassis_no.in_(chas or [""])).all()}
+    gone = {r[0] for r in delivered_chassis_q(db).filter(InvoiceDetail.chassis_no.in_(chas or [""])).all()}
+    held = {uid: lid for uid, lid in db.query(StockRequest.unit_id, StockRequest.lead_id).filter(StockRequest.unit_id.in_(ids or [-1]), StockRequest.status == "ALLOCATED").all()}
+    names = cust(set(inv.values()) | {l for l in held.values() if l})
+    month0 = now_ist().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    dl_at = {}
+    for lid, at in db.query(StageHistory.lead_id, func.min(StageHistory.changed_at)).filter(StageHistory.to_stage == "DELIVERED", StageHistory.lead_id.in_(list(inv.values()) or [-1])).group_by(StageHistory.lead_id).all():
+        dl_at[lid] = at
+    rows, counts = [], {"in_showroom": 0, "allotted": 0, "invoiced": 0, "delivered_month": 0}
+    order = {"IN_STOCK": 0, "ALLOTTED": 1, "INVOICED": 2, "DELIVERED": 3}
+    for u in units:
+        lid = inv.get(u.chassis_no)
+        if u.chassis_no in gone:
+            at = dl_at.get(lid)
+            if at is None or at < month0:
+                continue                                   # delivered in an earlier month: no longer at the showroom
+            st, cu = "DELIVERED", names.get(lid); counts["delivered_month"] += 1
+        else:
+            counts["in_showroom"] += 1
+            if lid:
+                st, cu = "INVOICED", names.get(lid); counts["invoiced"] += 1
+            elif held.get(u.id):
+                st, cu = "ALLOTTED", names.get(held[u.id]); counts["allotted"] += 1
+            else:
+                st, cu = "IN_STOCK", None
+        rows.append({"id": u.id, "model": u.model_name, "color": u.color, "chassis_no": u.chassis_no, "engine_no": u.engine_no, "status": st, "customer": cu})
+    rows.sort(key=lambda r: (order[r["status"]], r["model"] or "", r["color"] or ""))
+    return {"counts": counts, "rows": rows[:1000]}
 
 
 def unit_dict(db_names: dict, u: StockUnit, info: dict | None = None) -> dict:

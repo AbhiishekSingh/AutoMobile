@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.modules.accounts import service as acct_svc
 from app.modules.handoffs.models import InsuranceCase, RtoCase
 from app.modules.leads.models import BikeModel, EnquiryStage as S, Lead, StageHistory, TestRide, TestRideStatus
-from app.modules.leads.stages import CANCELLABLE_STAGES, sold_condition
+from app.modules.leads.stages import CANCELLABLE_STAGES, INVOICE_DONE_STAGES, sold_condition
 from app.modules.payments.models import Booking, Payment
 from app.modules.payments.service import _cost, latest_quotation, money, payment_status
 from app.modules.stock import service as stock_svc
@@ -153,10 +153,18 @@ def targets_by(db: Session, start: date, end: date):
 
 
 # ---------- the dashboard ----------
-def dashboard(db: Session, period: str, anchor: date, branch_id=None):
-    start, end, label = window(period, anchor)
-    pa = previous_anchor(period, anchor)
-    pstart, pend, plabel = window(period, pa)
+def dashboard(db: Session, period: str, anchor: date, branch_id=None, rng=None):
+    """rng = (first day, last day) for a custom date range; it is compared with the equally long range just before it
+    and has no target (targets are monthly)."""
+    if rng:
+        start, end = rng[0], rng[1] + timedelta(days=1)
+        label = f"{start.strftime('%d %b')} – {rng[1].strftime('%d %b %Y')}"
+        pstart, pend, plabel = start - (end - start), start, "the period before"
+        period = "custom"
+    else:
+        start, end, label = window(period, anchor)
+        pa = previous_anchor(period, anchor)
+        pstart, pend, plabel = window(period, pa)
     cur, prev = period_counts(db, start, end, branch_id), period_counts(db, pstart, pend, branch_id)
     snap = sales_snapshot(db, branch_id)
     use_targets = period in ("month", "quarter", "year")
@@ -183,7 +191,7 @@ def dashboard(db: Session, period: str, anchor: date, branch_id=None):
                 x["booked_stock"] += 1
                 x["ins_pending"] += 0 if r["insurance"] == "COMPLETED" else 1
                 x["delivery_pending"] += 1
-                x["invoice_pending"] += 0 if r["stage"] == S.INVOICED else 1
+                x["invoice_pending"] += 0 if r["stage"] in INVOICE_DONE_STAGES else 1
             if r["stage"] in RTO_OPEN:
                 x["rto_pending"] += 0 if r["rto"] == "REGISTERED" else 1
         return d
@@ -285,10 +293,10 @@ def pending_list(db: Session, kind: str, branch_id=None):
             d = "Insurance " + r["insurance"].replace("_", " ").lower()
         elif kind == "RTO" and r["stage"] in RTO_OPEN and r["rto"] != "REGISTERED":
             d = "RTO " + r["rto"].replace("_", " ").lower() + (" (bike already delivered)" if r["stage"] == S.DELIVERED else "")
-        elif kind == "INVOICE" and active and r["stage"] != S.INVOICED:
+        elif kind == "INVOICE" and active and r["stage"] not in INVOICE_DONE_STAGES:
             d = "Not invoiced yet"
         elif kind == "DELIVERY" and active:
-            d = "Invoiced, awaiting delivery" if r["stage"] == S.INVOICED else "Booked, awaiting delivery"
+            d = "Invoiced, awaiting delivery" if r["stage"] in INVOICE_DONE_STAGES else "Booked, awaiting delivery"
         else:
             continue
         rows.append(_row(l, names, bnames, d, r["booking"].created_at))

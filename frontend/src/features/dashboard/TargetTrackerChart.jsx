@@ -17,7 +17,7 @@ const TopLabel = ({ x, y, width, value, isEmpty }) => {
 }
 
 // Wrap a model name into up to 2 lines so long names don't overlap neighbors
-const wrapLabel = (name, maxCharsPerLine = 11) => {
+const wrapLabel = (name, maxCharsPerLine = 9) => {
   const words = name.split(' ')
   const lines = []
   let current = ''
@@ -52,7 +52,7 @@ const AchievementTick = ({ x, y, payload, data, isEmpty }) => {
         <text
           key={i}
           x={x} y={y + 14 + i * 13}
-          textAnchor="middle" fontSize={11} fontWeight={500}
+          textAnchor="middle" fontSize={10} fontWeight={500}
           fill={isEmpty ? '#C8D6E5' : '#6B7F96'}
         >
           {line}
@@ -136,10 +136,10 @@ export default function TargetTrackerChart({ data = [] }) {
           </div>
         )}
 
-        <ResponsiveContainer width="100%" height={340}>
+        <ResponsiveContainer width="100%" height={215}>
           <BarChart
             data={chartData}
-            margin={{ top: 28, right: 20, left: 10, bottom: 56 }}
+            margin={{ top: 24, right: 10, left: 0, bottom: 0 }}
             barCategoryGap="18%"
             barGap={4}
           >
@@ -186,7 +186,7 @@ export default function TargetTrackerChart({ data = [] }) {
             <Bar dataKey="target" name="Target"
               fill={isEmpty ? '#EEF2F7' : '#C8D6E5'}
               radius={[4, 4, 0, 0]}
-              barSize={28}
+              barSize={16}
             >
               <LabelList content={(props) => <TopLabel {...props} isEmpty={isEmpty} />} />
             </Bar>
@@ -194,7 +194,7 @@ export default function TargetTrackerChart({ data = [] }) {
             <Bar dataKey="achieved" name="Achieved"
               fill={isEmpty ? '#D6E4F7' : '#2563EB'}
               radius={[4, 4, 0, 0]}
-              barSize={28}
+              barSize={16}
             >
               <LabelList content={(props) => <TopLabel {...props} isEmpty={isEmpty} />} />
             </Bar>
@@ -205,7 +205,7 @@ export default function TargetTrackerChart({ data = [] }) {
         <div style={{
           textAlign: 'center', fontSize: 12, fontWeight: 700,
           color: isEmpty ? '#C8D6E5' : '#2E9E6B',
-          marginTop: -18,
+          marginTop: 0,
         }}>
           Achievement %
         </div>

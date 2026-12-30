@@ -160,6 +160,8 @@ def maybe_start_insurance(db, lead: Lead, actor_id=None) -> InsuranceCase | None
     ini = get_stage(db, lead.lead_id, "INITIAL")
     if not ini or ini.status != "APPROVED" or not ini.customer_processing:
         return None
+    if not hs.get_case(db, InvoiceDetail, lead.lead_id):     # invoice no. / chassis / engine come first
+        return None
     if not payment_state(db, lead)["ok"] or not documents_state(db, lead)["ok"]:
         return None
     case = InsuranceCase(lead_id=lead.lead_id, status="PENDING")

@@ -1,4 +1,5 @@
 import PbaPipelinePage from './features/handoffs/PbaPipelinePage'
+import ReceiptsPage from './features/receipts/ReceiptsPage'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { Suspense, lazy } from 'react'
 import { AuthProvider, useAuth, ROLE_HOME } from './lib/auth'
@@ -13,6 +14,7 @@ import CreTestRidesPage from './features/cre/CreTestRidesPage'
 import FinalReviewsPage from './features/cre/FinalReviewsPage'
 import AccountsPage from './features/accounts/AccountsPage'
 import InsuranceCasePage from './features/insurance/InsuranceCasePage'
+import InsuranceCaseTabsPage from './features/insurance/InsuranceCaseTabsPage'
 import WorkQueuePage from './features/handoffs/WorkQueuePage'
 import GmReportsPage from './features/gm/GmReportsPage'
 import LeadReportsPage from './features/leadreports/LeadReportsPage'
@@ -39,7 +41,9 @@ import CustomersPage from './features/leads/CustomersPage'
 import SyncLogPage from './features/admin/SyncLogPage'
 import CreDashboardPage from './features/cre/CreDashboardPage'
 import CreWorklistPage from './features/cre/CreWorklistPage'
+import CreLeadsPage from './features/cre/CreLeadsPage'
 import FollowupsPage from './features/leads/FollowupsPage'
+import FutureCustomersPage from './features/leads/FutureCustomers'
 import QuotationsPage from './features/quotations/QuotationsPage'
 import QuotationDetailPage from './features/quotations/QuotationDetailPage'
 
@@ -74,12 +78,15 @@ export default function App() {
 
           {/* Sales module — PBA and CRE (CRE sees its 1-2 branches, with a branch filter) */}
           <Route path="/dashboard" element={<Sales><DashboardSwitch /></Sales>} />
-          <Route path="/cre/walkin" element={<ProtectedRoute roles={['CRE', 'OWNER', 'GM', 'ADMIN']}><CreWorklistPage source="WALKIN" /></ProtectedRoute>} />
-          <Route path="/cre/leadsquare" element={<ProtectedRoute roles={['CRE', 'OWNER', 'GM', 'ADMIN']}><CreWorklistPage source="CSV" /></ProtectedRoute>} />
+          <Route path="/cre/leads" element={<ProtectedRoute roles={['CRE', 'OWNER', 'GM', 'ADMIN']}><CreLeadsPage /></ProtectedRoute>} />
+          <Route path="/cre/walkin" element={<Navigate to="/cre/leads?source=WALKIN" replace />} />
+          <Route path="/cre/leadsquare" element={<Navigate to="/cre/leads?source=CSV" replace />} />
           <Route path="/leads" element={<Sales><LeadsPage /></Sales>} />
           <Route path="/leads/:id" element={<Sales><CustomerDetailPage /></Sales>} />
-          <Route path="/customers" element={<Sales><CustomersPage /></Sales>} />
+          <Route path="/customers" element={<ProtectedRoute roles={['CRE']}><CustomersPage /></ProtectedRoute>} />   {/* PBA does not get the Customers page */}
           <Route path="/followups" element={<Sales><FollowupsPage /></Sales>} />
+          <Route path="/future-customers" element={<Sales><FutureCustomersPage /></Sales>} />
+          <Route path="/receipts" element={<ProtectedRoute roles={['PBA']}><ReceiptsPage /></ProtectedRoute>} />
           <Route path="/quotations" element={<Sales><QuotationsPage /></Sales>} />
           <Route path="/quotations/:id" element={<Sales><QuotationDetailPage /></Sales>} />
 
@@ -101,8 +108,9 @@ export default function App() {
           <Route path="/cre/test-rides" element={<ProtectedRoute roles={['CRE', 'OWNER', 'GM', 'ADMIN']}><CreTestRidesPage /></ProtectedRoute>} />
           <Route path="/final-reviews" element={<ProtectedRoute roles={['CRE', 'OWNER', 'GM', 'ADMIN']}><FinalReviewsPage /></ProtectedRoute>} />
           <Route path="/accounts" element={<ProtectedRoute roles={['OWNER', 'GM', 'ADMIN']}><AccountsPage /></ProtectedRoute>} />
-          <Route path="/insurance" element={<ProtectedRoute roles={['INSURANCE', 'ADMIN', 'OWNER', 'GM', 'CRE']}><InsuranceDashboardPage /></ProtectedRoute>} />
-          <Route path="/insurance/:leadId" element={<ProtectedRoute roles={['INSURANCE', 'ADMIN', 'OWNER', 'GM', 'CRE']}><InsuranceCasePage /></ProtectedRoute>} />
+          <Route path="/insurance" element={<ProtectedRoute roles={['INSURANCE', 'ADMIN', 'OWNER', 'GM']}><InsuranceDashboardPage /></ProtectedRoute>} />
+          <Route path="/insurance/:leadId" element={<ProtectedRoute roles={['INSURANCE', 'ADMIN', 'OWNER', 'GM', 'CRE']}><InsuranceCaseTabsPage /></ProtectedRoute>} />
+          <Route path="/insurance/:leadId/steps" element={<ProtectedRoute roles={['INSURANCE', 'ADMIN', 'OWNER', 'GM', 'CRE']}><InsuranceCasePage /></ProtectedRoute>} />   {/* the older step-by-step page (policy type / nominee editing) */}
           <Route path="/invoices" element={<ProtectedRoute roles={['PBA']}><PbaPipelinePage mode="invoice" /></ProtectedRoute>} />
           <Route path="/rto-status" element={<ProtectedRoute roles={['PBA']}><PbaPipelinePage mode="rto" /></ProtectedRoute>} />
           <Route path="/rto" element={<ProtectedRoute roles={['RTO']}><WorkQueuePage title="RTO — Registrations" /></ProtectedRoute>} />
@@ -111,7 +119,7 @@ export default function App() {
           <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
           <Route path="/whatsapp-settings" element={<ProtectedRoute roles={['OWNER', 'GM', 'ADMIN']}><WhatsAppSettingsPage /></ProtectedRoute>} />
           <Route path="/pricing" element={<ProtectedRoute roles={['OWNER', 'GM', 'ADMIN']}><PricingPage /></ProtectedRoute>} />
-          <Route path="/stock-requests" element={<ProtectedRoute roles={['PBA', 'CRE', 'OWNER', 'GM', 'ADMIN']}><StockRequestsPage /></ProtectedRoute>} />
+          <Route path="/stock-requests" element={<ProtectedRoute roles={['PBA', 'OWNER', 'GM', 'ADMIN']}><StockRequestsPage /></ProtectedRoute>} />
           <Route path="/stock" element={<ProtectedRoute roles={['OWNER', 'GM', 'ADMIN']}><StockPage /></ProtectedRoute>} />
           <Route path="/admin" element={<ProtectedRoute roles={['ADMIN']}><UsersPage /></ProtectedRoute>} />
           <Route path="/admin/branches" element={<ProtectedRoute roles={['ADMIN']}><BranchesPage /></ProtectedRoute>} />

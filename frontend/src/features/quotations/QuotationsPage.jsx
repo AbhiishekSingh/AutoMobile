@@ -29,7 +29,12 @@ async function sendViaWhatsapp(quotationId, setStatus) {
   }
 }
 
-export default function QuotationsPage() {
+function Shell({ embedded, children, ...p }) {
+  return embedded ? <>{children}</> : <Layout {...p}>{children}</Layout>
+}
+
+// embedded = shown inside the Receipts tab (no page frame); sharedOnly = only quotations already sent to the customer
+export default function QuotationsPage({ embedded = false, sharedOnly = false }) {
   const nav = useNavigate()
   const [rows, setRows] = useState(null)
   const [err, setErr] = useState('')
@@ -43,11 +48,11 @@ export default function QuotationsPage() {
     setWaStatus((prev) => ({ ...prev, [quotationId]: status }))
   }
 
-  if (err) return <Layout title="Quotations"><div className="card"><div className="card-pad">{err}</div></div></Layout>
-  if (!rows) return <Layout title="Quotations"><Loading /></Layout>
+  if (err) return <Shell embedded={embedded} title="Quotations"><div className="card"><div className="card-pad">{err}</div></div></Shell>
+  if (!rows) return <Shell embedded={embedded} title="Quotations"><Loading /></Shell>
 
   return (
-    <Layout title="QUOTATIONS" sub="All quotations generated across your leads">
+    <Shell embedded={embedded} title="QUOTATIONS" sub="All quotations generated across your leads">
       <div className="card">
         <div className="table-wrap">
           <table className="data-table">
@@ -55,7 +60,7 @@ export default function QuotationsPage() {
               <tr><th>Quotation No.</th><th>Customer</th><th>On Road Price</th><th>Status</th><th>Valid Until</th><th>Created</th><th></th></tr>
             </thead>
             <tbody>
-              {rows.map((q) => {
+              {rows.filter((q) => !sharedOnly || q.status !== 'DRAFT').map((q) => {
                 const status = waStatus[q.quotation_id]
                 return (
                   <tr key={q.quotation_id} onClick={() => nav(`/quotations/${q.quotation_id}`)} style={{ cursor: 'pointer' }}>
@@ -91,6 +96,6 @@ export default function QuotationsPage() {
           {rows.length === 0 && <Empty>No quotations created yet.</Empty>}
         </div>
       </div>
-    </Layout>
+    </Shell>
   )
 }

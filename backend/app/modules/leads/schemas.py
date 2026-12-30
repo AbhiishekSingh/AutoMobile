@@ -229,6 +229,9 @@ class FollowupCreate(BaseModel):
     test_ride_interest: Optional[str] = None   # YES / NO / PLANNED
     call_outcome: Optional[str] = None         # CRE: outcome of the call
     customer_feedback: Optional[str] = None    # CRE: customer feedback
+    # Future customer: planned buying month (0 = "Not sure" -> January) and year
+    future_buy_month: Optional[int] = None
+    future_buy_year: Optional[int] = None
 
 
 class TestRideCreate(BaseModel):
@@ -274,10 +277,12 @@ class FollowupRow(BaseModel):
     enquiry_no: str
     customer_name: str
     contact_masked: str
+    contact: Optional[str] = None   # full number, only for CRE / Owner / GM / Admin
     model_name: Optional[str]
     opportunity_status: Optional[str]
     disposition: Optional[str]
     next_followup_at: Optional[datetime]
+    source: Optional[str] = None
     sla_flag: str
     sla_state: str = ""
     bucket: str            # overdue | today | upcoming

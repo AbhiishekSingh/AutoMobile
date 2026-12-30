@@ -96,6 +96,23 @@ def summary(branch_id: Optional[int] = None, user: AppUser = Depends(get_current
     return svc.summary(db, mine)
 
 
+@router.get("/showroom", dependencies=[Depends(require_roles(*VIEW_ALL, "PBA", "CRE", "BRANCH"))])
+def showroom(branch_id: Optional[int] = None, user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Bikes at a showroom, with chassis / engine and the customer they are held for or went to - the PBA's 'Stock at showroom' card."""
+    if user.role.value in VIEW_ALL:
+        ids = [branch_id] if branch_id else [b.branch_id for b in db.query(Branch).all()]
+    else:
+        ids = _my_branches(user)                       # PBA / CRE / branch login: their own showroom only
+        if branch_id:
+            if branch_id not in ids: raise HTTPException(403, "You can see your own showroom's stock only")
+            ids = [branch_id]
+    out = svc.showroom(db, ids)
+    if user.role.value == "BRANCH":                     # the branch screen is shared and visible before any PIN: no customer names
+        for r in out.get("rows", []):
+            r["customer"] = None
+    return out
+
+
 @router.get("/units", dependencies=[Depends(require_roles(*VIEW_ALL))])
 def units(branch_id: Optional[str] = None, family: Optional[str] = None, model: Optional[str] = None, color: Optional[str] = None,
           status: str = "IN_STOCK", place: Optional[str] = None, q: Optional[str] = None, limit: int = 1000, page: int = 0, page_size: int = 50, db: Session = Depends(get_db)):

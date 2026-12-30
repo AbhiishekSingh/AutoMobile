@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import api from '../../lib/api'
 import { fmtDateTime } from '../../components/ui'
 import KV from '../../components/KV'
+import ReviewLinks from './ReviewLinks'
 
 const today = () => new Date().toISOString().slice(0, 10)
 
@@ -42,7 +43,8 @@ export default function FinalReviewCard({ leadId, onChanged }) {
       ) : (<>
         {r && <div className="muted-note" style={{ marginBottom: 8 }}>Last saved: {lab(d.statuses, r.status)} · {r.attempts} attempt(s) · {r.reviewed_by}</div>}
         {!d.can_review && <div className="muted-note">Waiting for the CRE to complete the final review.</div>}
-        {d.can_review && (<>
+        {d.can_review && (<div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+          <div style={{ flex: '1 1 420px', minWidth: 0 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 10 }}>
             <div className="field"><label>Final review date *</label><input className="input" type="date" max={today()} value={f.review_date} onChange={set('review_date')} /></div>
             <div className="field"><label>Product satisfaction *</label><select className="input" value={f.product_satisfaction} onChange={set('product_satisfaction')}><option value="">Select</option>{d.ratings.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}</select></div>
@@ -52,7 +54,13 @@ export default function FinalReviewCard({ leadId, onChanged }) {
           <div className="field"><label>Customer feedback *</label><textarea className="input" rows={2} value={f.customer_feedback} onChange={set('customer_feedback')} /></div>
           <div className="field"><label>CRE final remarks *</label><textarea className="input" rows={2} value={f.cre_remarks} onChange={set('cre_remarks')} /></div>
           <button className="btn btn-primary btn-sm" disabled={busy || !f.status} onClick={submit}>{f.status === 'COMPLETED' ? 'Submit & close customer' : 'Save'}</button>
-        </>)}
+          </div>
+          <div style={{ flex: '0 0 300px', background: '#f0f7ff', border: '1px solid #cfe0fb', borderRadius: 14, padding: '12px 14px' }}>
+            <h4 style={{ margin: '0 0 2px' }}>Ask for a review</h4>
+            <div className="muted-note" style={{ marginBottom: 8 }}>Share these with the customer during the call</div>
+            <ReviewLinks leadId={leadId} />
+          </div>
+        </div>)}
       </>)}
     </div>
   )

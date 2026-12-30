@@ -73,7 +73,7 @@ export default function TestRidesChart({ completed = 0, scheduled = 0, notUpdate
                 </div>
               ))}
             </div>
-            <ResponsiveContainer width="100%" height={230}>
+            <ResponsiveContainer width="100%" height={150}>
               <BarChart data={rows} margin={{ top: 24, right: 16, left: -12, bottom: 0 }} barCategoryGap="38%">
                 <CartesianGrid vertical={false} stroke="#EEF2F7" />
                 <XAxis dataKey="short" tickLine={false} axisLine={{ stroke: '#D9E2EC' }}

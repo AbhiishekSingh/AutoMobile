@@ -138,3 +138,20 @@ def home_drill(metric: str, period: str = "month", on: date | None = None, branc
         return drill_svc.drill(db, metric, p, a, b, model)
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+@router.get("/followup-ratio", dependencies=[OWNER])
+def followup_ratio(period: str = "month", on: date | None = None, branch_id: int | None = None, db: Session = Depends(get_db)):
+    """Per PBA: follow-ups done / follow-ups due in the period (same period and branch as the dashboard)."""
+    from app.modules.owner import followups as fu
+    p, a, b = _args(period, on, branch_id)
+    return fu.ratio(db, p, a, b)
+
+
+@router.get("/followup-ratio/{user_id}", dependencies=[OWNER])
+def followup_history(user_id: int, period: str = "month", on: date | None = None, branch_id: int | None = None,
+                     status: str | None = None, page: int = 1, db: Session = Depends(get_db)):
+    """One PBA's follow-up history for the period, with the done / overdue split."""
+    from app.modules.owner import followups as fu
+    p, a, b = _args(period, on, branch_id)
+    return fu.history(db, user_id, p, a, status, page, 8, b)

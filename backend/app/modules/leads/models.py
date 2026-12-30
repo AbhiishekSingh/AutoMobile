@@ -2,8 +2,8 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import (Boolean, Column, DateTime, Enum, ForeignKey, Index,
-                        Integer, String, Text)
+from sqlalchemy import (Boolean, Column, Date, DateTime, Enum, ForeignKey, Index,
+                        Integer, String, Text, UniqueConstraint)
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base, now_ist
@@ -154,6 +154,8 @@ class Lead(Base):
     # "Call Later": the PBA is reminded 1 hour after it was set (see leads/callbacks.py)
     callback_remind_at = Column(DateTime)
     callback_notified = Column(Boolean, default=False)
+    # "Future customer": first day of the month the customer plans to buy (see leads/future.py)
+    future_buy_on = Column(Date)
     dealer_code = Column(String)     # dealership code, same for every branch (e.g. 12746)
     branch_code = Column(String)     # showroom code, per branch (e.g. C12746, A12746)
     created_at = Column(DateTime, default=now_ist)
@@ -247,3 +249,18 @@ class StageHistory(Base):
 
     # "show this lead's history, newest first"
     __table_args__ = (Index("ix_stage_history_lead_time", "lead_id", "changed_at"),)
+
+
+class FutureReminderAck(Base):
+    """One person's answer to the "future customer" pop-up for one lead.
+    done = they opened the customer / pressed Done; snoozed_until = "Remind me tomorrow".
+    Rows are wiped whenever a new follow-up is saved on the lead (leads/future.py).
+    Created on startup by app/db/schema_updates.py."""
+    __tablename__ = "future_reminder_ack"
+    __table_args__ = (UniqueConstraint("lead_id", "user_id", name="uq_future_ack_lead_user"),)
+    id = Column(Integer, primary_key=True)
+    lead_id = Column(Integer, ForeignKey("lead.lead_id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("app_user.user_id"), nullable=False)
+    done = Column(Boolean, default=False)
+    snoozed_until = Column(Date)
+    created_at = Column(DateTime, default=now_ist)

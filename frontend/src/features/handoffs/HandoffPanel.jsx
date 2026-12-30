@@ -80,7 +80,7 @@ export default function HandoffPanel({ leadId, onChanged, parts, title }) {
     setP(d)
     if (d.insurance) setIns({ policy_type: d.insurance.policy_type || '', nominee_name: d.insurance.nominee_name || '',
       nominee_age: d.insurance.nominee_age ?? '', nominee_relation: d.insurance.nominee_relation || '',
-      nominee_relation_other: d.insurance.nominee_relation_other || '', hypothecation: d.insurance.hypothecation || '',
+      nominee_relation_other: d.insurance.nominee_relation_other || '', hypothecation: d.insurance.hypothecation || '', pan_no: d.insurance.pan_no || '',
       addons: (d.insurance.addons || []).join(','), customer_type: d.insurance.customer_type || '' })
     const v = d.invoice || {}
     setInv({ invoice_no: v.invoice_no || '', invoice_date: v.invoice_date || '', chassis_no: v.chassis_no || '',
@@ -161,12 +161,13 @@ export default function HandoffPanel({ leadId, onChanged, parts, title }) {
       <select className="input" value={ins.nominee_relation || ''} onChange={setI('nominee_relation')}>
         <option value="">Select</option>{p.options.nominee_relations.map((o) => <option key={o}>{o}</option>)}</select></div>
     {ins.nominee_relation === 'Other' && <div className="field" style={{ marginBottom: 0 }}><label>Specify relation *</label><input className="input" value={ins.nominee_relation_other || ''} onChange={setI('nominee_relation_other')} /></div>}
+    <div className="field" style={{ marginBottom: 0 }}><label>PAN card no.</label><input className="input" maxLength={10} placeholder="ABCDE1234F" value={ins.pan_no || ''} onChange={(e) => setIns({ ...ins, pan_no: e.target.value.toUpperCase() })} /></div>
     {withHyp && <div className="field" style={{ marginBottom: 0 }}><label>Hypothecation (bank, if HP)</label><input className="input" value={ins.hypothecation || ''} onChange={setI('hypothecation')} /></div>}
   </>)
   const saveIns = (withHyp) => run(() => api.put(`/leads/${leadId}/insurance`, {
     customer_type: ins.customer_type || null, policy_type: ins.policy_type || null, nominee_name: ins.nominee_name || null,
     nominee_age: ins.nominee_age === '' || ins.nominee_age == null ? null : Number(ins.nominee_age), nominee_relation: ins.nominee_relation || null,
-    nominee_relation_other: ins.nominee_relation === 'Other' ? (ins.nominee_relation_other || null) : null, addons: ins.addons || '',
+    nominee_relation_other: ins.nominee_relation === 'Other' ? (ins.nominee_relation_other || null) : null, addons: ins.addons || '', pan_no: ins.pan_no || '',
     ...(withHyp ? { hypothecation: ins.hypothecation || null } : {}) }), 'Insurance details saved. The insurance team can see them.')
 
   return (
@@ -175,12 +176,86 @@ export default function HandoffPanel({ leadId, onChanged, parts, title }) {
       <div className="card-pad">
         {note_}
 
+        {/* ---------- OWNER APPROVAL ---------- */}
+        {has('approval') && (<>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <b>{parts ? 'Owner approval' : '1. Owner approval'}</b>{A && <span className={'badge ' + BADGE[A.status]}>{pretty(A.status)}</span>}
+        </div>
+        {A && (<div style={{ margin: '8px 0' }}><Info>
+          <Row k="Special approvals" v={A.items.length ? A.items.map((i) => p.options.special_items.find((o) => o.value === i)?.label || i).join(', ') : 'None'} />
+          <Row k="Final delivery date" v={fmtDate(A.delivery_date)} /><Row k="Asked by" v={`${A.requested_by || ''} · ${fmtDateTime(A.requested_at)}`} />
+          {A.note && <Row k="PBA note" v={A.note} />}
+          {A.decided_at && <Row k="Decision" v={`${A.decided_by || ''} · ${fmtDateTime(A.decided_at)}`} />}
+          {A.decision_note && <Row k="Reason / note" v={A.decision_note} />}</Info></div>)}
+        {isOwner && A?.status === 'PENDING' && (<div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0 14px' }}>
+          <input className="input" style={{ flex: 1, minWidth: 200 }} placeholder="Note (required if rejecting)" value={note} onChange={(e) => setNote(e.target.value)} />
+          <button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.post(`/leads/${leadId}/approval/decision`, { approve: true, note: note || null }), 'Approved.')}>Approve</button>
+          <button className="btn btn-outline" disabled={busy} onClick={() => run(() => api.post(`/leads/${leadId}/approval/decision`, { approve: false, note }), 'Rejected.')}>Reject</button></div>)}
+        {isPba && p.booking_no && (!A || A.status === 'REJECTED') && (
+          <div style={{ margin: '8px 0 14px' }}>
+            <div className="muted-note" style={{ marginBottom: 6 }}>Tick anything that needs the Owner's special approval, then send.</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, fontSize: 14, marginBottom: 10 }}>
+              {p.options.special_items.map((o) => (<label key={o.value} style={{ display: 'flex', gap: 6 }}>
+                <input type="checkbox" checked={ask.items.includes(o.value)} onChange={() => toggleItem(o.value)} />{o.label}</label>))}</div>
+            <Grid>
+              <div className="field" style={{ marginBottom: 0 }}><label>Final bike delivery date *</label><input className="input" type="date" min={today()} value={ask.delivery_date} onChange={(e) => setAsk({ ...ask, delivery_date: e.target.value })} /></div>
+              <div className="field" style={{ marginBottom: 0 }}><label>Note to Owner</label><input className="input" value={ask.note} onChange={(e) => setAsk({ ...ask, note: e.target.value })} /></div>
+              <div><button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.post(`/leads/${leadId}/approval`, { items: ask.items, note: ask.note || null, delivery_date: ask.delivery_date || null }), 'Sent to the Owner for approval.')}>{A ? 'Send again' : 'Ask Owner to approve'}</button></div>
+            </Grid></div>)}
+        </>)}
+
+
+        <hr style={{ border: 0, borderTop: '1px solid #eee', margin: '8px 0 14px' }} />
+        {/* ---------- INVOICE DETAILS (first: invoice no. / chassis / engine come with the payment receipt) ---------- */}
+        {has('invoice') && (<>
+        {(p.invoice || (isPba && (p.booking_no || I))) && (<>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <b>{parts ? 'Invoice details' : '2. Invoice details'}</b>{p.invoice && <span className="badge badge-green">Saved</span>}
+          </div>
+          {isPba && !p.booking_no && <div className="hint" style={{ margin: '8px 0' }}>Record the booking payment first (Booking &amp; Payment tab). The invoice can be saved after that.</div>}
+          {isPba ? (
+            <div style={{ margin: '8px 0 14px' }}>
+              {invRead && <div className="hint" style={{ marginBottom: 10 }}>
+                <b>{invRead.readable ? 'Invoice read — details filled in below.' : 'Invoice not read automatically.'}</b> {invRead.message}
+                {(invRead.checks || []).map((c) => <div key={c.field} style={{ color: c.level === 'warn' ? '#b42318' : '#067647' }}>{c.level === 'warn' ? '⚠' : '✓'} {c.field}: {c.text}</div>)}
+                {invRead.readable && invRead.fields.total_amount && <div className="muted-note">Invoice total: ₹ {Number(invRead.fields.total_amount).toLocaleString('en-IN')}</div>}
+              </div>}
+              <Grid>
+                <div className="field" style={{ marginBottom: 0 }}><label>Invoice copy {p.invoice ? '(replace)' : '*'}</label>
+                  <input className="input" type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => pickInvoice(e.target.files?.[0] || null)} />
+                  {p.invoice?.has_file && <button type="button" className="btn btn-outline btn-sm" style={{ marginTop: 6 }} onClick={openInvoice}>View current copy</button>}</div>
+                <div className="field" style={{ marginBottom: 0 }}><label>Invoice no.</label><input className="input" value={inv.invoice_no} onChange={(e) => setInv({ ...inv, invoice_no: e.target.value })} /></div>
+                <div className="field" style={{ marginBottom: 0 }}><label>Invoice date</label><input className="input" type="date" max={today()} value={inv.invoice_date} onChange={(e) => setInv({ ...inv, invoice_date: e.target.value })} /></div>
+                <div className="field" style={{ marginBottom: 0 }}><label>Chassis no. *</label><input className="input" value={inv.chassis_no} maxLength={20} onChange={(e) => setInv({ ...inv, chassis_no: e.target.value.toUpperCase() })} /></div>
+                <div className="field" style={{ marginBottom: 0 }}><label>Engine no. *</label><input className="input" value={inv.engine_no} maxLength={25} onChange={(e) => setInv({ ...inv, engine_no: e.target.value.toUpperCase() })} /></div>
+                <div className="field" style={{ marginBottom: 0 }}><label>Registration type</label>
+                  <select className="input" value={inv.registration_type} onChange={(e) => setInv({ ...inv, registration_type: e.target.value })}>
+                    <option value="">Select</option>{p.options.reg_types.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></div>
+                {inv.registration_type === 'CHOICE' && <div className="field" style={{ marginBottom: 0 }}><label>Choice number</label><input className="input" value={inv.choice_number} maxLength={10} onChange={(e) => setInv({ ...inv, choice_number: e.target.value.toUpperCase() })} /></div>}
+                <div className="field" style={{ marginBottom: 0 }}><label>Hypothecation (HP) bank</label><input className="input" value={inv.hypothecation} onChange={(e) => setInv({ ...inv, hypothecation: e.target.value })} /></div>
+                <div className="field" style={{ marginBottom: 0 }}><label>Bike delivery date</label><input className="input" type="date" min={p.invoice ? undefined : today()} value={inv.delivery_date} onChange={(e) => setInv({ ...inv, delivery_date: e.target.value })} /></div>
+                <div><button className="btn btn-primary" disabled={busy || !p.booking_no} onClick={saveInvoice}>{p.invoice ? 'Update invoice details' : 'Save invoice details'}</button></div>
+              </Grid>
+              <div className="muted-note" style={{ marginTop: 6 }}>Chassis and engine numbers go to the Owner's ATW record, the insurance team and the RTO automatically.</div>
+            </div>) : (
+            <div style={{ margin: '8px 0 14px' }}><Info>
+              <Row k="Invoice no. / date" v={[p.invoice.invoice_no, fmtDate(p.invoice.invoice_date)].filter(Boolean).join(' · ')} />
+              <Row k="Chassis no." v={p.invoice.chassis_no} /><Row k="Engine no." v={p.invoice.engine_no} />
+              <Row k="Registration type" v={p.options.reg_types.find((o) => o.value === p.invoice.registration_type)?.label} />
+              {p.invoice.registration_type === 'CHOICE' && <Row k="Choice number" v={p.invoice.choice_number} />}
+              <Row k="Hypothecation (HP)" v={p.invoice.hypothecation} />
+              <Row k="Bike delivery date" v={fmtDate(p.invoice.delivery_date)} />
+              {p.invoice.has_file && <div><button className="btn btn-outline btn-sm" onClick={openInvoice}>View invoice copy</button></div>}</Info></div>)}
+        </>)}
+        </>)}
+
+          <hr style={{ border: 0, borderTop: '1px solid #eee', margin: '8px 0 14px' }} />
         {/* ---------- INSURANCE ---------- */}
         {has('insurance') && (<>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <b>{parts ? 'Insurance' : '1. Insurance'}</b>{I && <span className={'badge ' + BADGE[I.status]}>{pretty(I.status)}</span>}
+          <b>{parts ? 'Insurance' : '3. Insurance'}</b>{I && <span className={'badge ' + BADGE[I.status]}>{pretty(I.status)}</span>}
         </div>
-        {!I && <div className="muted-note" style={{ margin: '6px 0 14px' }}>Starts automatically when the Opportunity Status is BOOKING DONE.</div>}
+        {!I && <div className="muted-note" style={{ margin: '6px 0 14px' }}>Starts once the invoice details are saved, the payment and documents are complete and the Owner has approved.</div>}
         {I && I.status === 'COMPLETED' && (
           <div style={{ margin: '8px 0 14px' }}>
             <Info><Row k="Customer type" v={I.customer_type === 'MBO' ? 'MBO' : I.customer_type ? 'Customer' : null} /><Row k="Policy type" v={I.policy_type_label} /><Row k="Add-ons" v={(I.addon_labels || []).join(', ')} /><Row k="Policy no." v={I.policy_no} />
@@ -224,55 +299,11 @@ export default function HandoffPanel({ leadId, onChanged, parts, title }) {
           : <div className="muted-note" style={{ margin: '6px 0 14px' }}>The insurance team is processing this booking.</div>))}
         </>)}
 
-        {/* ---------- INVOICE (kept inside the Insurance section) ---------- */}
-        {has('invoice') && (<>
-        {(p.invoice || (isPba && (p.booking_no || I))) && (<>
-          <hr style={{ border: 0, borderTop: '1px solid #eee', margin: '8px 0 14px' }} />
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <b>Invoice details</b>{p.invoice && <span className="badge badge-green">Saved</span>}
-          </div>
-          {isPba && !p.booking_no && <div className="hint" style={{ margin: '8px 0' }}>Record the booking payment first (Booking &amp; Payment tab). The invoice can be saved after that.</div>}
-          {isPba ? (
-            <div style={{ margin: '8px 0 14px' }}>
-              {invRead && <div className="hint" style={{ marginBottom: 10 }}>
-                <b>{invRead.readable ? 'Invoice read — details filled in below.' : 'Invoice not read automatically.'}</b> {invRead.message}
-                {(invRead.checks || []).map((c) => <div key={c.field} style={{ color: c.level === 'warn' ? '#b42318' : '#067647' }}>{c.level === 'warn' ? '⚠' : '✓'} {c.field}: {c.text}</div>)}
-                {invRead.readable && invRead.fields.total_amount && <div className="muted-note">Invoice total: ₹ {Number(invRead.fields.total_amount).toLocaleString('en-IN')}</div>}
-              </div>}
-              <Grid>
-                <div className="field" style={{ marginBottom: 0 }}><label>Invoice copy {p.invoice ? '(replace)' : '*'}</label>
-                  <input className="input" type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => pickInvoice(e.target.files?.[0] || null)} />
-                  {p.invoice?.has_file && <button type="button" className="btn btn-outline btn-sm" style={{ marginTop: 6 }} onClick={openInvoice}>View current copy</button>}</div>
-                <div className="field" style={{ marginBottom: 0 }}><label>Invoice no.</label><input className="input" value={inv.invoice_no} onChange={(e) => setInv({ ...inv, invoice_no: e.target.value })} /></div>
-                <div className="field" style={{ marginBottom: 0 }}><label>Invoice date</label><input className="input" type="date" max={today()} value={inv.invoice_date} onChange={(e) => setInv({ ...inv, invoice_date: e.target.value })} /></div>
-                <div className="field" style={{ marginBottom: 0 }}><label>Chassis no. *</label><input className="input" value={inv.chassis_no} maxLength={20} onChange={(e) => setInv({ ...inv, chassis_no: e.target.value.toUpperCase() })} /></div>
-                <div className="field" style={{ marginBottom: 0 }}><label>Engine no. *</label><input className="input" value={inv.engine_no} maxLength={25} onChange={(e) => setInv({ ...inv, engine_no: e.target.value.toUpperCase() })} /></div>
-                <div className="field" style={{ marginBottom: 0 }}><label>Registration type</label>
-                  <select className="input" value={inv.registration_type} onChange={(e) => setInv({ ...inv, registration_type: e.target.value })}>
-                    <option value="">Select</option>{p.options.reg_types.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></div>
-                {inv.registration_type === 'CHOICE' && <div className="field" style={{ marginBottom: 0 }}><label>Choice number</label><input className="input" value={inv.choice_number} maxLength={10} onChange={(e) => setInv({ ...inv, choice_number: e.target.value.toUpperCase() })} /></div>}
-                <div className="field" style={{ marginBottom: 0 }}><label>Hypothecation (HP) bank</label><input className="input" value={inv.hypothecation} onChange={(e) => setInv({ ...inv, hypothecation: e.target.value })} /></div>
-                <div className="field" style={{ marginBottom: 0 }}><label>Bike delivery date</label><input className="input" type="date" min={p.invoice ? undefined : today()} value={inv.delivery_date} onChange={(e) => setInv({ ...inv, delivery_date: e.target.value })} /></div>
-                <div><button className="btn btn-primary" disabled={busy || !p.booking_no} onClick={saveInvoice}>{p.invoice ? 'Update invoice details' : 'Save invoice details'}</button></div>
-              </Grid>
-              <div className="muted-note" style={{ marginTop: 6 }}>Chassis and engine numbers go to the Owner's ATW record, the insurance team and the RTO automatically.</div>
-            </div>) : (
-            <div style={{ margin: '8px 0 14px' }}><Info>
-              <Row k="Invoice no. / date" v={[p.invoice.invoice_no, fmtDate(p.invoice.invoice_date)].filter(Boolean).join(' · ')} />
-              <Row k="Chassis no." v={p.invoice.chassis_no} /><Row k="Engine no." v={p.invoice.engine_no} />
-              <Row k="Registration type" v={p.options.reg_types.find((o) => o.value === p.invoice.registration_type)?.label} />
-              {p.invoice.registration_type === 'CHOICE' && <Row k="Choice number" v={p.invoice.choice_number} />}
-              <Row k="Hypothecation (HP)" v={p.invoice.hypothecation} />
-              <Row k="Bike delivery date" v={fmtDate(p.invoice.delivery_date)} />
-              {p.invoice.has_file && <div><button className="btn btn-outline btn-sm" onClick={openInvoice}>View invoice copy</button></div>}</Info></div>)}
-        </>)}
-        </>)}
-
         {/* ---------- RTO ---------- */}
         {has('rto') && (<>
         <hr style={{ border: 0, borderTop: '1px solid #eee', margin: '8px 0 14px' }} />
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <b>{parts ? 'RTO registration' : '2. RTO registration'}</b>{R && <span className={'badge ' + BADGE[R.status]}>{R.status_label}</span>}
+          <b>{parts ? 'RTO registration' : '4. RTO registration'}</b>{R && <span className={'badge ' + BADGE[R.status]}>{R.status_label}</span>}
         </div>
         {!R && <div className="muted-note" style={{ margin: '6px 0 14px' }}>Starts when the insurance policy is uploaded.</div>}
         {R && !canRto && (<div style={{ margin: '8px 0 14px' }}><Info><Row k="Registration type" v={R.registration_type_label} />{R.registration_type === 'CHOICE' && <Row k="Choice number" v={R.choice_number} />}
@@ -293,35 +324,6 @@ export default function HandoffPanel({ leadId, onChanged, parts, title }) {
               status: rto.status, registration_type: rto.registration_type || null, choice_number: rto.choice_number || null, registration_no: rto.registration_no || null,
               registration_date: rto.registration_date || null, delivery_date: rto.delivery_date || null }), 'RTO details saved. The PBA has been notified of any new number or date.')}>Save RTO details</button></div>
           </Grid></div>)}
-        </>)}
-
-        {/* ---------- OWNER APPROVAL ---------- */}
-        {has('approval') && (<>
-        <hr style={{ border: 0, borderTop: '1px solid #eee', margin: '8px 0 14px' }} />
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <b>4. Owner approval</b>{A && <span className={'badge ' + BADGE[A.status]}>{pretty(A.status)}</span>}
-        </div>
-        {A && (<div style={{ margin: '8px 0' }}><Info>
-          <Row k="Special approvals" v={A.items.length ? A.items.map((i) => p.options.special_items.find((o) => o.value === i)?.label || i).join(', ') : 'None'} />
-          <Row k="Final delivery date" v={fmtDate(A.delivery_date)} /><Row k="Asked by" v={`${A.requested_by || ''} · ${fmtDateTime(A.requested_at)}`} />
-          {A.note && <Row k="PBA note" v={A.note} />}
-          {A.decided_at && <Row k="Decision" v={`${A.decided_by || ''} · ${fmtDateTime(A.decided_at)}`} />}
-          {A.decision_note && <Row k="Reason / note" v={A.decision_note} />}</Info></div>)}
-        {isOwner && A?.status === 'PENDING' && (<div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0 14px' }}>
-          <input className="input" style={{ flex: 1, minWidth: 200 }} placeholder="Note (required if rejecting)" value={note} onChange={(e) => setNote(e.target.value)} />
-          <button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.post(`/leads/${leadId}/approval/decision`, { approve: true, note: note || null }), 'Approved.')}>Approve</button>
-          <button className="btn btn-outline" disabled={busy} onClick={() => run(() => api.post(`/leads/${leadId}/approval/decision`, { approve: false, note }), 'Rejected.')}>Reject</button></div>)}
-        {isPba && p.booking_no && (!A || A.status === 'REJECTED') && (
-          <div style={{ margin: '8px 0 14px' }}>
-            <div className="muted-note" style={{ marginBottom: 6 }}>Tick anything that needs the Owner's special approval, then send.</div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, fontSize: 14, marginBottom: 10 }}>
-              {p.options.special_items.map((o) => (<label key={o.value} style={{ display: 'flex', gap: 6 }}>
-                <input type="checkbox" checked={ask.items.includes(o.value)} onChange={() => toggleItem(o.value)} />{o.label}</label>))}</div>
-            <Grid>
-              <div className="field" style={{ marginBottom: 0 }}><label>Final bike delivery date *</label><input className="input" type="date" min={today()} value={ask.delivery_date} onChange={(e) => setAsk({ ...ask, delivery_date: e.target.value })} /></div>
-              <div className="field" style={{ marginBottom: 0 }}><label>Note to Owner</label><input className="input" value={ask.note} onChange={(e) => setAsk({ ...ask, note: e.target.value })} /></div>
-              <div><button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.post(`/leads/${leadId}/approval`, { items: ask.items, note: ask.note || null, delivery_date: ask.delivery_date || null }), 'Sent to the Owner for approval.')}>{A ? 'Send again' : 'Ask Owner to approve'}</button></div>
-            </Grid></div>)}
         </>)}
 
         {/* ---------- ATW ---------- */}

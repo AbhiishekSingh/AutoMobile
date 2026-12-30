@@ -46,7 +46,7 @@ def scope_leads(query, user: AppUser, branch_id: int | None = None, whole_branch
     if user.role == Role.PBA:
         if whole_branch and user.via_branch and user.branch_id:
             # PBA under a branch login: may LOOK at every customer of the branch (view-only is enforced in core/deps.py)
-            query = query.filter(Lead.branch_id == user.branch_id)
+            query = query.filter((Lead.branch_id == user.branch_id) | (Lead.assigned_user_id == user.user_id))
         elif user.branch_id:
             query = query.filter(
                 (Lead.assigned_user_id == user.user_id) |

@@ -164,7 +164,9 @@ def report(db: Session, date_from, date_to, cre_id=None, branch_id=None, f=None,
         m0 = datetime(y, m, 1)
         m1 = datetime(y + (m == 12), (m % 12) + 1, 1)
         st = scope_stats(db, ub, m0, m1, f)
-        monthly.append({"label": m0.strftime("%b"), "bookings": st["booked"], "conversion_pct": _pct(st["booked"], st["total"])})
+        monthly.append({"label": m0.strftime("%b"), "bookings": st["booked"], "conversion_pct": _pct(st["booked"], st["total"]),
+                        "tr_scheduled": st["tr_scheduled"], "tr_completed": st["tr_completed"], "tr_rescheduled": st["tr_rescheduled"],
+                        "tr_completion_pct": _pct(st["tr_completed"], st["tr_scheduled"])})
         m -= 1
         if m == 0:
             m, y = 12, y - 1

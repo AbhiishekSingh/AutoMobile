@@ -1,5 +1,5 @@
 // PBA worklists: "Invoices" and "RTO". One table of booked customers still waiting for delivery, each with a tag for the stage
-// the customer is in now (Insurance / RTO / Invoice / Ready), so the PBA can pick the next customer and open that customer's
+// the customer is in now (Invoice / Insurance / RTO / Ready), so the PBA can pick the next customer and open that customer's
 // Approvals & Delivery tab directly. Data: GET /handoffs/pipeline (the server works out the stage).
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -8,9 +8,9 @@ import Layout from '../../components/Layout'
 import { Empty, Loading, fmtDate } from '../../components/ui'
 
 const TAG = {
+  INVOICE: ['Invoice', '#fde8e6', '#b3261e'],
   INSURANCE: ['Insurance', '#fff1d6', '#8a5a00'],
   RTO: ['RTO', '#e6f0ff', '#2459c4'],
-  INVOICE: ['Invoice', '#fde8e6', '#b3261e'],
   READY: ['Ready for delivery', '#e3f5ea', '#17673a'],
 }
 const MODES = {
@@ -39,7 +39,11 @@ function Step({ ok, label }) {
     </span>)
 }
 
-export default function PbaPipelinePage({ mode = 'invoice' }) {
+function Shell({ embedded, children, ...p }) {
+  return embedded ? <>{children}</> : <Layout {...p}>{children}</Layout>
+}
+
+export default function PbaPipelinePage({ mode = 'invoice', embedded = false }) {
   const nav = useNavigate()
   const cfg = MODES[mode]
   const [rows, setRows] = useState(null)
@@ -53,7 +57,7 @@ export default function PbaPipelinePage({ mode = 'invoice' }) {
   const open = (r) => nav(`/leads/${r.lead_id}?tab=approvals`)
 
   return (
-    <Layout title={cfg.title} sub={cfg.sub}>
+    <Shell embedded={embedded} title={cfg.title} sub={cfg.sub}>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
         {cfg.tabs.map(([k, label, f]) => (
           <button key={k} type="button" className={'btn btn-sm ' + (tab === k ? 'btn-primary' : 'btn-outline')} onClick={() => setTab(k)}>
@@ -79,7 +83,7 @@ export default function PbaPipelinePage({ mode = 'invoice' }) {
                       <td>{r.model || '—'}<div className="muted-note" style={{ fontSize: 12 }}>{r.branch || ''}</div></td>
                       <td><Pill bg={bg} fg={fg}>{tl}</Pill></td>
                       <td><div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                        <Step ok={r.insurance_done} label="Insurance" /><Step ok={r.rto_done} label="RTO" /><Step ok={r.invoice_done} label="Invoice" /></div></td>
+                        <Step ok={r.invoice_done} label="Invoice" /><Step ok={r.insurance_done} label="Insurance" /><Step ok={r.rto_done} label="RTO" /></div></td>
                       <td>{mode === 'invoice'
                         ? (r.invoice_done ? <>{r.invoice_no || 'Saved'}<div className="muted-note" style={{ fontSize: 12 }}>{r.invoice_date ? fmtDate(r.invoice_date) : ''}</div></> : <span className="muted-note">Not added</span>)
                         : <>{r.rto_status_label || 'Waiting for insurance'}
@@ -94,5 +98,5 @@ export default function PbaPipelinePage({ mode = 'invoice' }) {
             </table>
           </div>
         </div>)}
-    </Layout>)
+    </Shell>)
 }

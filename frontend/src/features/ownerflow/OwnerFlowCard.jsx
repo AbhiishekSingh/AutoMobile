@@ -1,129 +1,71 @@
-// Owner Portal workflow for one lead: shows every stage's status (visible to Owner, GM, PBA, CRE, Admin)
-// and gives the Owner the two decision forms (initial + final). Rejection remark is mandatory.
-// All rules are enforced by the server (app/modules/owner_flow/service.py).
+// Approvals & Delivery tab - the PBA / CRE view of the Owner's decisions. Deliberately minimal: nothing is shown unless
+// there is something to read or do (approved / waiting / rejected line, with the button when the PBA has to act).
+// The Owner decides on the Owner Approvals page; the rules are enforced by the server (app/modules/owner_flow/service.py).
 import { useEffect, useState } from 'react'
 import api from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { errText, fmtDateTime } from '../../components/ui'
-import KV from '../../components/KV'
 
 const rupees = (v) => (v === null || v === undefined || v === '') ? '—' : `₹ ${Number(v).toLocaleString('en-IN')}`
-const TONE = { APPROVED: 'badge-green', DONE: 'badge-green', COMPLETED: 'badge-green', REGISTERED: 'badge-green', ENABLED: 'badge-green',
-               PENDING: 'badge-amber', IN_PROGRESS: 'badge-amber', IN_PROCESS: 'badge-amber', REJECTED: 'badge-red', LOCKED: 'badge-gray' }
-const pretty = (s) => (s || '').replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase())
-const Grid = ({ children }) => (<div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12, alignItems: 'end', marginBottom: 12 }}>{children}</div>)
-const Badge = ({ v }) => <span className={'badge ' + (TONE[v] || 'badge-gray')}>{v ? pretty(v) : 'Not started'}</span>
-const YesNo = ({ label, value, onChange }) => (
-  <div><div className="muted-note">{label}</div>
-    <div style={{ display: 'flex', gap: 6 }}>{[[true, 'YES'], [false, 'NO']].map(([v, l]) => (
-      <button type="button" key={l} className={'btn btn-sm ' + (value === v ? 'btn-primary' : 'btn-outline')} onClick={() => onChange(v)}>{l}</button>))}</div></div>)
-
 export default function OwnerFlowCard({ leadId, onChanged }) {
   const { user } = useAuth()
-  const role = user?.role
+  const isPba = user?.role === 'PBA'
   const [d, setD] = useState(null)
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [f, setF] = useState({ price: '', cp: null, atw: null, remark: '' })
-  const [fr, setFr] = useState('')
-  const [changing, setChanging] = useState(false)   // Owner pressed 'Change decision' on an already-decided initial approval
-  const [rerr, setRerr] = useState('')      // 'remark needed' message for the reject buttons
 
-  function load() { api.get(`/leads/${leadId}/owner-flow`).then((r) => { setD(r.data); setF((x) => ({ ...x, price: x.price || r.data.initial?.discounted_price || '' })) }).catch(() => setD(false)) }
+  function load() { api.get(`/leads/${leadId}/owner-flow`).then((r) => setD(r.data)).catch(() => setD(false)) }
   useEffect(load, [leadId])
-  async function run(call, ok) {
+  async function resubmit(stage) {
     setBusy(true); setMsg(null)
-    try { const r = await call(); setD(r.data); setChanging(false); setMsg({ type: 'ok', text: ok }); onChanged && onChanged() }
-    catch (e) { setMsg({ type: 'error', text: errText(e) }) }
+    try { const r = await api.post(`/leads/${leadId}/owner-flow/${stage}/resubmit`); setD(r.data); onChanged && onChanged() }
+    catch (e) { setMsg(errText(e)) }
     finally { setBusy(false) }
-  }
-  function reject(url, remark, ok) {
-    if (!remark.trim()) { setRerr('To reject, first write the reason in the red Remark box, then press Reject again.'); return }
-    setRerr(''); run(() => api.post(url, { approve: false, remark }), ok)
-  }
-  async function openPolicy() {
-    try { const res = await api.get(`/leads/${leadId}/insurance/policy.pdf`, { responseType: 'blob' })
-      const url = URL.createObjectURL(res.data); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60000)
-    } catch { setMsg({ type: 'error', text: 'Could not open the policy.' }) }
   }
 
   if (!d) return null
-  if (d.workflow.current === 'NO_BOOKING') return (   // no booking yet: explain instead of a blank tab
-    <div className="card"><div className="card-pad">
-      <b>Approvals &amp; delivery have not started yet</b>
-      <div className="muted-note" style={{ marginTop: 6 }}>They begin after the booking: Owner approval of the price, payment and documents, insurance, final approval, RTO and then delivery. The journey bar above shows where this customer is now.</div>
-    </div></div>)
-  const W = d.workflow, S = W.stages, I = d.initial, Fn = d.final, P = d.payment, isOwner = role === 'OWNER', isPba = role === 'PBA'
-  const canRedecideInitial = isOwner && I && !d.insurance
-  const flash = (rerr || msg) && (<div className="hint" style={{ margin: '10px 0', ...(rerr || msg.type === 'error' ? { background: 'var(--red-light)', color: '#7a2318' } : {}) }}>{rerr || msg.text}</div>)
+  if (d.workflow.current === 'NO_BOOKING') return (
+    <div className="card"><div className="card-pad"><b>Nothing to do yet</b>
+      <div className="muted-note" style={{ marginTop: 4 }}>This tab starts after the first payment is recorded.</div></div></div>)
+
+  const S = d.workflow.stages, I = d.initial, Fn = d.final, P = d.payment
+  const BADGE = { APPROVED: ['Approved', 'badge-green'], PENDING: ['Waiting for the Owner', 'badge-amber'], REJECTED: ['Rejected', 'badge-red'] }
+  const onHold = I?.status === 'APPROVED' && I.customer_processing === false
+  const who = (x) => `${x.decided_by ? 'by ' + x.decided_by : ''}${x.decided_at ? ' · ' + fmtDateTime(x.decided_at) : ''}`.trim()
+  const Line = ({ children, bad, ok, act }) => (
+    <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginTop: 8, fontSize: 13.5, color: bad ? '#b3261e' : ok ? '#17673a' : '#4a5568', fontWeight: ok ? 600 : 400 }}>
+      <span>{children}</span>
+      {act && <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => resubmit(act)}>Send to Owner again</button>}
+    </div>)
+  const need = []
+  if (I?.status === 'APPROVED' && !onHold && S.insurance == null) {
+    if (P && Number(P.outstanding) > 0) need.push(`payment outstanding ${rupees(P.outstanding)}`)
+    if (!d.documents.ok) need.push(`documents missing: ${d.documents.missing.join(', ')}`)
+  }
 
   return (
     <div className="card" style={{ marginBottom: 16 }}>
-      <div className="card-header"><h3>Owner approval workflow <span className="muted-note">· {W.label}</span></h3></div>
       <div className="card-pad">
-        {flash}
-                <KV items={[['1 Initial approval', <Badge v={S.initial} />], ['2 Payment (DP / full)', <Badge v={S.payment} />], ['3 Documents', <Badge v={S.documents} />],
-          ['4 Insurance', <Badge v={S.insurance} />], ['5 Final approval', <Badge v={S.final} />], ['6 RTO', <Badge v={S.rto} />], ['7 Delivery challan', <Badge v={S.challan} />]]} />
-
-        <h4 style={{ margin: '4px 0 8px' }}>Initial approval {I && I.round > 1 ? `(round ${I.round})` : ''}</h4>
-        <KV items={[['Bike price (on-road)', rupees(d.bike_price)],
-          ['Approved discounted price', I?.status === 'APPROVED' ? rupees(I.discounted_price) : '—'],
-          ['Customer processing', I?.customer_processing == null ? '—' : I.customer_processing ? 'YES' : 'NO'],
-          ['ATW', I?.atw_allowed == null ? '—' : I.atw_allowed ? 'YES' : 'NO'],
-          ['Decided by', I?.decided_by ? `${I.decided_by} · ${fmtDateTime(I.decided_at)}` : null]]} />
-        {I?.status === 'REJECTED' && <div className="hint">Rejected: {I.remark}</div>}
-        {I?.status === 'APPROVED' && !I.customer_processing && <div className="hint">Customer processing is NO — the file will not move to Insurance.</div>}
-        {isPba && I?.status === 'REJECTED' && (<button className="btn btn-outline btn-sm" disabled={busy}
-          onClick={() => run(() => api.post(`/leads/${leadId}/owner-flow/initial/resubmit`), 'Sent to the Owner again.')}>Send to Owner again</button>)}
-        {canRedecideInitial && I?.status !== 'PENDING' && !changing && (
-          <button type="button" className="btn btn-outline btn-sm" style={{ marginTop: 8 }} onClick={() => { setF({ price: I.discounted_price || '', cp: I.customer_processing ?? null, atw: I.atw_allowed ?? null, remark: '' }); setChanging(true) }}>Change decision</button>)}
-        {(I?.status === 'PENDING' || (canRedecideInitial && changing)) && isOwner && (
-          <div style={{ border: '1px solid var(--border, #ddd)', borderRadius: 8, padding: 12, marginTop: 8 }}>
-            <Grid>
-              <div><div className="muted-note">Approved discounted price (₹)</div>
-                <input className="input" type="number" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></div>
-              <YesNo label="Customer processing" value={f.cp} onChange={(v) => setF({ ...f, cp: v })} />
-              <YesNo label="ATW (10-yr engine warranty)" value={f.atw} onChange={(v) => setF({ ...f, atw: v })} />
-            </Grid>
-            <div className="muted-note" style={rerr ? { color: '#b3261e', fontWeight: 600 } : {}}>Remark — required only when rejecting</div>
-            <input className="input" placeholder="Reason for rejection" value={f.remark} onChange={(e) => { setF({ ...f, remark: e.target.value }); setRerr('') }} style={{ marginBottom: 8, ...(rerr ? { borderColor: '#d64545', background: '#fff5f5' } : {}) }} />
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => run(() => api.post(`/leads/${leadId}/owner-flow/initial/decision`,
-                { approve: true, discounted_price: f.price ? Number(f.price) : null, customer_processing: f.cp, atw_allowed: f.atw, remark: f.remark }), 'Initial approval saved.')}>Approve</button>
-              <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => reject(`/leads/${leadId}/owner-flow/initial/decision`, f.remark, 'Rejected. The PBA has been notified.')}>Reject</button>
-              {changing && <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => { setChanging(false); setRerr('') }}>Cancel</button>}
-            </div>
-          </div>)}
-
-        <h4 style={{ margin: '18px 0 8px' }}>PBA: payment &amp; documents</h4>
-        <KV items={[[P.kind === 'DOWN_PAYMENT' ? 'Down payment required' : 'Full payment required', rupees(P.required)],
-          ['Paid by customer', rupees(P.paid_by_customer)],
-          ['Finance disbursed', `${rupees(P.finance_received)}${P.finance_bank ? ' · ' + P.finance_bank : ''}`],
-          ['Outstanding', rupees(P.outstanding)],
-          ['Documents', d.documents.ok ? 'Complete' : 'Missing: ' + d.documents.missing.join(', ')]]} />
-        {S.insurance == null && I?.status === 'APPROVED' && I.customer_processing && <div className="hint">Waiting for the PBA — the file moves to Insurance automatically once the payment and all documents are in.</div>}
-
-        <h4 style={{ margin: '18px 0 8px' }}>Final approval {Fn && Fn.round > 1 ? `(round ${Fn.round})` : ''}</h4>
-        {!Fn && <div className="muted-note">Starts when Insurance uploads the policy PDF.</div>}
+        {/* the Owner's decision on this customer - first thing on the tab */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <b>Price &amp; customer approval</b>
+          {I ? <span className={'badge ' + (onHold ? 'badge-red' : BADGE[I.status]?.[1] || 'badge-gray')}>{onHold ? 'On hold' : BADGE[I.status]?.[0] || I.status}</span>
+             : <span className="badge badge-gray">Not requested yet</span>}
+        </div>
+        {msg && <div className="hint" style={{ marginTop: 10, background: 'var(--red-light)', color: '#7a2318' }}>{msg}</div>}
+        {!I && <Line>The Owner's approval is requested when the booking is made.</Line>}
+        {I?.status === 'PENDING' && <Line>The Owner is reviewing the customer's details and price. You can carry on with the invoice details meanwhile.</Line>}
+        {I?.status === 'APPROVED' && !onHold && <Line ok>Approved {who(I)}</Line>}
+        {onHold && <Line bad>The Owner approved the price but has put this customer on hold, so the file is not going to Insurance. Please ask the Owner to change the decision.</Line>}
+        {I?.status === 'REJECTED' && <Line bad act={isPba && 'initial'}>Rejected: {I.remark || 'no reason given'}</Line>}
+        {need.length > 0 && <Line>Needed before Insurance: {need.join(' · ')}.</Line>}
         {Fn && (<>
-          <KV items={[['Bike price', rupees(d.bike_price)], ['Discounted price', rupees(d.discounted_price)],
-            ['Policy', d.insurance ? `${d.insurance.company || ''} ${d.insurance.policy_no || ''}` : null],
-            ['ATW', d.atw.quoted ? (d.atw.status ? pretty(d.atw.status) : 'Pending') : 'Not quoted'],
-            ['RTO', d.rto ? pretty(d.rto.status) + (d.rto.registration_no ? ' · ' + d.rto.registration_no : '') : 'Not yet'],
-            ['Decided by', Fn.decided_by ? `${Fn.decided_by} · ${fmtDateTime(Fn.decided_at)}` : null]]} />
-          {d.insurance?.has_pdf && <button className="btn btn-outline btn-sm" onClick={openPolicy} style={{ marginBottom: 10 }}>View policy PDF</button>}
-          {Fn.status === 'REJECTED' && <div className="hint">Rejected: {Fn.remark}</div>}
-          {isPba && Fn.status === 'REJECTED' && (<button className="btn btn-outline btn-sm" disabled={busy}
-            onClick={() => run(() => api.post(`/leads/${leadId}/owner-flow/final/resubmit`), 'Sent to the Owner again.')}>Send to Owner again</button>)}
-          {isOwner && Fn.status === 'PENDING' && (
-            <div style={{ border: '1px solid var(--border, #ddd)', borderRadius: 8, padding: 12 }}>
-              <div className="muted-note" style={rerr ? { color: '#b3261e', fontWeight: 600 } : {}}>Remark — required only when rejecting</div>
-              <input className="input" placeholder="Reason for rejection" value={fr} onChange={(e) => { setFr(e.target.value); setRerr('') }} style={{ marginBottom: 8, ...(rerr ? { borderColor: '#d64545', background: '#fff5f5' } : {}) }} />
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => run(() => api.post(`/leads/${leadId}/owner-flow/final/decision`, { approve: true, remark: fr }), 'Approved. The file is now with the RTO.')}>Final approve</button>
-                <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => reject(`/leads/${leadId}/owner-flow/final/decision`, fr, 'Rejected. The PBA has been notified.')}>Reject</button>
-              </div>
-            </div>)}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 16 }}>
+            <b>Final approval</b><span className={'badge ' + (BADGE[Fn.status]?.[1] || 'badge-gray')}>{BADGE[Fn.status]?.[0] || Fn.status}</span>
+          </div>
+          {Fn.status === 'PENDING' && <Line>Waiting for the Owner's final approval.</Line>}
+          {Fn.status === 'APPROVED' && <Line ok>Approved {who(Fn)}. The file is with the RTO.</Line>}
+          {Fn.status === 'REJECTED' && <Line bad act={isPba && 'final'}>Rejected: {Fn.remark || 'no reason given'}</Line>}
         </>)}
       </div>
     </div>

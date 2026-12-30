@@ -3,6 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import NotificationBell from './NotificationBell'
 import DeliveryReminderPopup from '../features/handoffs/DeliveryReminderPopup'
+import FutureCustomerPopup from '../features/leads/FutureCustomerPopup'
 import IdleLock from '../features/branch/IdleLock'
 
 const initials = (name) =>
@@ -120,17 +121,13 @@ const SETTINGS_ITEM = { to: '/settings', icon: <SettingsIcon w={18} h={18} />, l
 // the rest are shown for the complete look but marked "SOON".
 const PBA_MENU = [
   { to: '/dashboard', icon: <NavIco src="navbar/02-dashboard.png"  w={18} h={18} alt="dashboard"  />, label: 'Dashboard',  live: true },
-  { to: '/leads',     icon: <NavIco src="navbar/03-leads.png"      w={20} h={20} alt="leads"       />, label: 'Leads',      live: true },
-  { to: '/customers', icon: <NavIco src="navbar/04-customers.png"  w={20} h={20} alt="customers"   />, label: 'Customers',  live: true },
-  { to: '/followups', icon: <NavIco src="navbar/05-follow-ups.png"  w={18} h={18} alt="follow ups"  />, label: 'Follow Ups', live: true },
-  { to: '/quotations',icon: <NavIco src="navbar/07-quotes.png" w={18} h={18} alt="quotations"  />, label: 'Quotations', live: true },
-  {                   icon: <NavIco src="navbar/06-bookings.png"   w={18} h={18} alt="bookings"    />, label: 'Bookings'  },
-  { to: '/invoices', icon: <NavIco src="navbar/08-invoices.png"   w={18} h={18} alt="invoices"    />, label: 'Invoices', live: true },
+  { to: '/leads',     icon: <NavIco src="navbar/03-leads.png"      w={20} h={20} alt="leads"       />, label: 'Leads & Follow-ups', live: true },
+  // Follow Ups tab hidden for now - follow-ups now live on the Leads page
+  // { to: '/followups', icon: <NavIco src="navbar/05-follow-ups.png"  w={18} h={18} alt="follow ups"  />, label: 'Follow Ups', live: true },
+  { to: '/receipts', icon: <NavIco src="navbar/08-invoices.png" w={18} h={18} alt="receipts" />, label: 'Receipts', live: true },
   { to: '/rto-status', icon: <ActivityIcon w={18} h={18} />, label: 'RTO', live: true },
-  {                   icon: <NavIco src="navbar/09-deliveries.png" w={18} h={18} alt="deliveries"  />, label: 'Deliveries'},
   { to: '/targets', icon: <NavIco src="navbar/10-targets.png"    w={18} h={18} alt="targets"     />, label: 'Targets', live: true },
   { to: '/stock-requests', icon: <ActivityIcon w={18} h={18} />, label: 'Stock', live: true },
-  {                   icon: <NavIco src="navbar/11-reports.png"    w={18} h={18} alt="reports"     />, label: 'Reports'   },
   SETTINGS_ITEM,
 ]
 
@@ -179,13 +176,9 @@ const RTO_MENU   = [{ to: '/rto',   icon: <ActivityIcon w={18} h={18} />, label:
 const INSURANCE_MENU = [{ to: '/insurance', icon: <ActivityIcon w={18} h={18} />, label: 'Insurance', live: true }, SETTINGS_ITEM]
 const CRE_MENU = [
   { to: '/dashboard', icon: <ActivityIcon w={18} h={18} />, label: 'Dashboard', live: true },
-  { to: '/cre/walkin', icon: <ActivityIcon w={18} h={18} />, label: 'Walkin', live: true },
-  { to: '/cre/leadsquare', icon: <ActivityIcon w={18} h={18} />, label: 'LeadSquare', live: true },
-  { to: '/followups', icon: <ActivityIcon w={18} h={18} />, label: 'Follow Ups', live: true },
-  { to: '/stock-requests', icon: <ActivityIcon w={18} h={18} />, label: 'Stock', live: true },
+  { to: '/cre/leads', icon: <ActivityIcon w={18} h={18} />, label: 'Leads & Follow-ups', live: true },
   { to: '/cre/test-rides', icon: <ActivityIcon w={18} h={18} />, label: 'Test rides', live: true },
   { to: '/final-reviews', icon: <ActivityIcon w={18} h={18} />, label: 'Final reviews', live: true },
-  { to: '/insurance', icon: <ActivityIcon w={18} h={18} />, label: 'Insurance', live: true },
   SETTINGS_ITEM,
 ]
 // Sidebar order the client asked for (every department): Dashboard, Targets, Approvals, Accounts, Stock, RTO, ATW, Insurance.
@@ -355,6 +348,7 @@ export default function Layout({ title, sub, back, children }) {
         </div>
         <div className="content">{children}</div>
         <DeliveryReminderPopup />
+        <FutureCustomerPopup />
         <IdleLock />
       </div>
     </div>

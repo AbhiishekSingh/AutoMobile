@@ -9,6 +9,7 @@ from app.modules.auth.router import router as auth_router
 from app.modules.users.router import router as users_router
 from app.modules.users.me_router import router as me_router
 from app.modules.leads.router import router as leads_router
+from app.modules.leads.future import router as future_router
 from app.modules.imports.router import router as imports_router
 from app.modules.quotations.router import router as quotations_router
 from app.modules.dashboard.router import router as dashboard_router
@@ -56,6 +57,7 @@ app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(me_router)
 app.include_router(leads_router)
+app.include_router(future_router)
 app.include_router(imports_router)
 app.include_router(quotations_router)
 app.include_router(dashboard_router)

@@ -8,7 +8,7 @@ from app.modules.cre_reports import service as cre_svc
 from app.modules.handoffs.models import InsuranceCase, RtoCase
 from app.modules.leads import sla
 from app.modules.leads.models import BikeModel, EnquiryStage as S, Lead, LeadFollowup, LeadSource, TestRide, TestRideStatus
-from app.modules.leads.stages import cancelled_booking_condition, delivered_condition, invoiced_condition, sold_condition
+from app.modules.leads.stages import INVOICE_DONE_STAGES, cancelled_booking_condition, delivered_condition, invoiced_condition, sold_condition
 from app.modules.owner import service as owner_svc
 from app.modules.payments.models import Booking
 from app.modules.quotations.models import Quotation, QuotationStatus
@@ -125,7 +125,7 @@ def performance(db, date_from, date_to, branch_id=None, pba_id=None, cre_id=None
         {"key": "PAYMENT", "label": "Payment pending", "count": sum(1 for r in snap if r["pay_status"] != "PAID" and (r["outstanding"] or 0) > 0), "dept": "Accounts"},
         {"key": "INSURANCE", "label": "Insurance pending", "count": sum(1 for r in act if r["insurance"] != "COMPLETED"), "dept": "Insurance"},
         {"key": "RTO", "label": "RTO pending", "count": sum(1 for r in snap if r["stage"] in owner_svc.RTO_OPEN and r["rto"] != "REGISTERED"), "dept": "RTO"},
-        {"key": "INVOICE", "label": "Invoice pending", "count": sum(1 for r in act if r["stage"] != S.INVOICED), "dept": "PBA"},
+        {"key": "INVOICE", "label": "Invoice pending", "count": sum(1 for r in act if r["stage"] not in INVOICE_DONE_STAGES), "dept": "PBA"},
         {"key": "DELIVERY", "label": "Pending customer deliveries", "count": len(act), "dept": "Showroom"},
         {"key": "FINAL_REVIEW", "label": "Final reviews pending", "count": wide.filter(Lead.enquiry_stage == S.DELIVERED).count(), "dept": "CRE"}]
     return {"from": d1, "to": d2, "pba": pba_rows, "cre": cre["rows"], "versus": versus, "funnel": funnel, "sla": slat, "bottlenecks": bott,

@@ -27,6 +27,9 @@ class InsuranceCase(Base):
     hypothecation = Column(String)          # HP: bank / financer name, empty = none
     addons = Column(String)                 # insurance add-ons the customer wants: comma-separated keys (service.ADDONS), filled by the PBA
     policy_no = Column(String, unique=True)
+    pan_no = Column(String)                 # customer's PAN, filled by the PBA
+    policy_discount = Column(Numeric(12, 2))   # "Dis." on the insurance Excel, filled by the Insurance team
+    policy_addons = Column(String)          # add-ons actually taken on the policy (free text), filled by the Insurance team
     policy_start = Column(Date)
     policy_expiry = Column(Date)
     premium = Column(Numeric(12, 2))

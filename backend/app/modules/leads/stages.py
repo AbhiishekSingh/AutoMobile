@@ -13,9 +13,11 @@ Rules for the rest of the code:
   - Stages from BOOKED onward are set by system events only (named helpers at
     the bottom, e.g. mark_booked).
 
-Stage order after BOOKED is still PENDING CLIENT CONFIRMATION (whether the
-invoice comes before or after insurance / RTO). To change the order, edit
-ALLOWED_NEXT below — nothing else needs to change.
+Stage order after BOOKED (confirmed by the client): the invoice details (invoice no.,
+chassis no., engine no.) are entered with the payment receipt, so the invoice comes FIRST,
+then Insurance, then RTO:  BOOKED -> INVOICED -> INSURANCE_DONE -> RTO_DONE -> DELIVERED.
+To change the order again, edit ALLOWED_NEXT below and the order list in
+handoffs/service.py sync_stage.
 
 Every real change also (a) adds a row to lead_stage_history and (b) raises one
 in-app alert each for the lead's PBA, the CRE(s) covering its branch, the GM(s)
@@ -32,13 +34,13 @@ from app.modules.users.models import AppUser, Role, UserBranch
 # ---- the allowed moves (edit here if the client changes the order) ----------
 ALLOWED_NEXT: dict[S, set[S]] = {
     S.OPEN:           {S.BOOKED, S.CLOSED},
-    S.BOOKED:         {S.INSURANCE_DONE, S.CLOSED},        # CLOSED = booking cancelled
+    S.BOOKED:         {S.INVOICED, S.CLOSED},              # CLOSED = booking cancelled
     # SAME-DAY DELIVERY: the Delivery Challan opens once the final Owner approval is given, even though the
     # RTO registration (number plate / RC) is still pending, so a bike can be delivered straight from
     # INSURANCE_DONE or RTO_DONE. RTO registration carries on afterwards on the RTO worklist.
+    S.INVOICED:       {S.INSURANCE_DONE, S.CLOSED},        # insurance starts only after the invoice details are saved
     S.INSURANCE_DONE: {S.RTO_DONE, S.DELIVERED, S.CLOSED},
-    S.RTO_DONE:       {S.INVOICED, S.DELIVERED, S.CLOSED},
-    S.INVOICED:       {S.DELIVERED, S.CLOSED},
+    S.RTO_DONE:       {S.DELIVERED, S.CLOSED},
     S.DELIVERED:      {S.CLOSED},                          # CRE final review closes it
     S.CLOSED:         {S.OPEN},                            # a closed lead can be reopened
 }
@@ -47,7 +49,9 @@ ALLOWED_NEXT: dict[S, set[S]] = {
 BOUGHT_STAGES = (S.BOOKED, S.INSURANCE_DONE, S.RTO_DONE, S.INVOICED, S.DELIVERED)
 
 # Stages where a booking exists but the bike has not been handed over yet.
-OPEN_BOOKING_STAGES = (S.BOOKED, S.INSURANCE_DONE, S.RTO_DONE, S.INVOICED)
+OPEN_BOOKING_STAGES = (S.BOOKED, S.INVOICED, S.INSURANCE_DONE, S.RTO_DONE)
+# the invoice details are saved: this stage or any later one
+INVOICE_DONE_STAGES = (S.INVOICED, S.INSURANCE_DONE, S.RTO_DONE, S.DELIVERED)
 # A booking cancelled from one of these ends as CLOSED. (DELIVERED -> CLOSED is
 # not a cancellation: it is the CRE's final review closing a finished sale.)
 CANCELLABLE_STAGES = OPEN_BOOKING_STAGES
@@ -172,7 +176,7 @@ def sold_condition(db):
 
 def invoiced_condition(db):
     """Reached invoicing (invoiced, delivered, or delivered-then-closed)."""
-    return or_(Lead.enquiry_stage.in_([S.INVOICED, S.DELIVERED]),
+    return or_(Lead.enquiry_stage.in_(INVOICE_DONE_STAGES),
                Lead.lead_id.in_(_closed_from(db, [S.DELIVERED])))
 
 

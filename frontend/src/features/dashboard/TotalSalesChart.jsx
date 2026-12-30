@@ -10,14 +10,14 @@ function StatChip({ label, value, color, bg, icon }) {
   return (
     <div style={{
       flex: 1, background: bg, borderRadius: 10,
-      padding: '12px 16px', display: 'flex',
-      flexDirection: 'column', gap: 6, minWidth: 100,
+      padding: '7px 9px', display: 'flex',
+      flexDirection: 'column', gap: 4, minWidth: 0,
     }}>
-      <div style={{ fontSize: 11, fontWeight: 700, color, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+      <div style={{ fontSize: 10, fontWeight: 700, color, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
         {label}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <span style={{ fontSize: 28, fontWeight: 800, color: '#1B2A3A' }}>{value}</span>
+        <span style={{ fontSize: 20, fontWeight: 800, color: '#1B2A3A' }}>{value}</span>
         <span style={{ fontSize: 22 }}>{icon}</span>
       </div>
     </div>
@@ -112,7 +112,7 @@ export default function TotalSalesChart({ data = {} }) {
       <div className="card-pad">
 
         {/* Stat chips — always visible */}
-        <div style={{ display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'nowrap' }}>
           <StatChip label="Achieved"       value={achieved}        color="#2E9E6B" bg="#DFF3E9"  />
           <StatChip label="To Be Achieved" value={to_be_achieved}  color="#2563EB" bg="#E4EFFB"  />
           <StatChip label="Cancelled"      value={cancelled}       color="#D85B4A" bg="#FBE0DB"  />
@@ -122,14 +122,14 @@ export default function TotalSalesChart({ data = {} }) {
         {isEmpty ? (
           <SkeletonDonut />
         ) : (
-          <ResponsiveContainer width="100%" height={240}>
+          <ResponsiveContainer width="100%" height={170}>
             <PieChart>
               <Pie
                 data={pieData}
                 cx="50%"
                 cy="50%"
-                innerRadius={65}
-                outerRadius={100}
+                innerRadius={44}
+                outerRadius={68}
                 paddingAngle={2}
                 dataKey="value"
                 labelLine={false}

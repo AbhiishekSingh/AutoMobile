@@ -54,7 +54,8 @@ def _row(db, lead: Lead, case: InsuranceCase) -> dict:
         "customer_name": lead.customer.full_name, "mobile": lead.customer.phone,
         "model": lead.model.name if getattr(lead, "model", None) else None,
         "pba_name": pba.full_name if pba else None, "pba_id": lead.assigned_user_id,
-        "branch": lead.branch.name if lead.branch else None,
+        "branch": lead.branch.name if lead.branch else None, "branch_id": lead.branch_id,
+        "sr_no": case.id, "company": hsvc.POLICY_TYPES.get(case.policy_type, (None, None))[1],
         "booking_date": booking.created_at if booking else None,
         "policy_type": case.policy_type, "customer_type": case.customer_type,
         "policy_type_label": hsvc.policy_label(case),
@@ -70,6 +71,25 @@ def _cases(db, user):
     q = (scope_leads(db.query(Lead), user)
          .join(InsuranceCase, InsuranceCase.lead_id == Lead.lead_id).add_columns(InsuranceCase))
     return q
+
+
+def _details(db, lead: Lead, case: InsuranceCase, inv=None) -> dict:
+    """The Excel columns that are not on the list row: customer / bike / price details."""
+    cust = lead.customer
+    booking = pay_svc.get_booking(db, lead.lead_id)
+    q = pay_svc.latest_quotation(db, lead.lead_id)
+    inv = inv if inv is not None else hsvc.get_case(db, InvoiceDetail, lead.lead_id)
+    ex = None
+    try:
+        from app.modules.pricing.router import current_price
+        pm = current_price(db, lead.model_id, lead.color or "", booking.created_at.date() if booking and booking.created_at else None) if lead.model_id else None
+        ex = float(pm.ex_showroom) if pm else None
+    except Exception:
+        ex = None
+    return {"pincode": cust.pincode, "city": cust.city, "pan_no": case.pan_no, "hp": case.hypothecation or (inv.hypothecation if inv else None),
+            "chassis_no": inv.chassis_no if inv else None, "engine_no": inv.engine_no if inv else None,
+            "dis_price": float(q.discounted_price) if q and q.discounted_price is not None else None,
+            "ex_showroom": ex, "idv": round(ex * 0.95) if ex else None}
 
 
 @router.get("/insurance/dashboard", dependencies=[Depends(require_roles(*ROLES))])
@@ -88,7 +108,7 @@ def dashboard(user: AppUser = Depends(get_current_user), db: Session = Depends(g
 
 
 @router.get("/insurance/cases", dependencies=[Depends(require_roles(*ROLES))])
-def cases(status: Optional[str] = None, policy_type: Optional[str] = None, customer_type: Optional[str] = None, pba_id: Optional[int] = None,
+def cases(status: Optional[str] = None, policy_type: Optional[str] = None, customer_type: Optional[str] = None, pba_id: Optional[int] = None, branch_id: Optional[int] = None,
           document_status: Optional[str] = None, date_from: Optional[date] = None,
           date_to: Optional[date] = None, q: Optional[str] = None,
           user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -99,14 +119,54 @@ def cases(status: Optional[str] = None, policy_type: Optional[str] = None, custo
         if policy_type and r["policy_type"] != policy_type: continue
         if customer_type and r["customer_type"] != customer_type: continue
         if pba_id and r["pba_id"] != pba_id: continue
+        if branch_id and r["branch_id"] != branch_id: continue
         if document_status and r["document_status"] != document_status: continue
         bd = r["booking_date"]
         if date_from and (not bd or bd.date() < date_from): continue
         if date_to and (not bd or bd.date() > date_to): continue
-        if q and q.lower() not in " ".join(str(r[k] or "") for k in ("customer_name", "mobile", "booking_no", "policy_no")).lower(): continue
+        if q and q.lower() not in " ".join(str(r[k] or "") for k in ("customer_name", "mobile", "booking_no", "policy_no", "branch", "company")).lower(): continue
         out.append(r)
     out.sort(key=lambda r: (r["status"] == "COMPLETED", r["booking_date"] or datetime.min), reverse=False)
     return out
+
+
+@router.get("/insurance/export", dependencies=[Depends(require_roles(*ROLES))])
+def export_excel(status: Optional[str] = None, policy_type: Optional[str] = None, customer_type: Optional[str] = None,
+                 pba_id: Optional[int] = None, branch_id: Optional[int] = None, document_status: Optional[str] = None,
+                 date_from: Optional[date] = None, date_to: Optional[date] = None, q: Optional[str] = None,
+                 user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The Insurance table as the client's Excel sheet (all 25 columns) for the rows the filters show."""
+    from io import BytesIO
+    from fastapi.responses import StreamingResponse
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    rows = cases(status=status, policy_type=policy_type, customer_type=customer_type, pba_id=pba_id, branch_id=branch_id,
+                 document_status=document_status, date_from=date_from, date_to=date_to, q=q, user=user, db=db)
+    ids = [r["lead_id"] for r in rows]
+    pairs = {l.lead_id: (l, c) for l, c in _cases(db, user).filter(Lead.lead_id.in_(ids or [-1])).all()}
+    head = ["SR. NO.", "DATE", "BRANCH", "INSURANCE CO.", "CUST TYPE", "POLICY NO.", "CUSTOMER NAME", "CONTACT NO.", "MODEL", "PINCODE", "CITY",
+            "PAN CARD", "HP", "NOMINEE", "RELATIONSHIP", "CHASIS NO.", "ENGINE NO.", "PRICE", "IDV", "DIS. PRICE", "DIS.", "PREMIUM",
+            "ADD ON'S", "POLICY START DATE", "POLICY END DATE"]
+    wb = Workbook(); ws = wb.active; ws.title = "Insurance"
+    ws.append(head)
+    for c in ws[1]:
+        c.font = Font(bold=True)
+    num = lambda v: float(v) if v is not None else None
+    for r in rows:
+        lead, case = pairs[r["lead_id"]]
+        d = _details(db, lead, case)
+        asked = ", ".join(hsvc.ADDONS[k] for k in (case.addons or "").split(",") if k in hsvc.ADDONS)
+        ws.append([r["sr_no"], r["booking_date"].strftime("%d-%m-%Y") if r["booking_date"] else None, r["branch"], r["company"],
+                   hsvc.CUSTOMER_TYPES.get(case.customer_type), case.policy_no, r["customer_name"], r["mobile"], r["model"], d["pincode"], d["city"],
+                   d["pan_no"], d["hp"], case.nominee_name, case.nominee_relation_other if case.nominee_relation == "Other" else case.nominee_relation,
+                   d["chassis_no"], d["engine_no"], d["ex_showroom"], d["idv"], d["dis_price"], num(case.policy_discount), num(case.premium),
+                   case.policy_addons or asked or None,
+                   case.policy_start.strftime("%d-%m-%Y") if case.policy_start else None, case.policy_expiry.strftime("%d-%m-%Y") if case.policy_expiry else None])
+    for col in ws.columns:
+        ws.column_dimensions[col[0].column_letter].width = min(max(len(str(c.value or "")) for c in col) + 2, 40)
+    buf = BytesIO(); wb.save(buf); buf.seek(0)
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": 'attachment; filename="insurance.xlsx"'})
 
 
 @router.get("/insurance/pbas", dependencies=[Depends(require_roles(*ROLES))])
@@ -116,6 +176,14 @@ def pbas(user: AppUser = Depends(get_current_user), db: Session = Depends(get_db
         p = _pba(db, lead)
         if p: seen[p.user_id] = p.full_name
     return [{"user_id": k, "full_name": v} for k, v in sorted(seen.items(), key=lambda x: x[1])]
+
+
+@router.get("/insurance/branches", dependencies=[Depends(require_roles(*ROLES))])
+def branches(user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    seen = {}
+    for lead, _ in _cases(db, user).all():
+        if lead.branch: seen[lead.branch_id] = lead.branch.name
+    return [{"branch_id": k, "name": v} for k, v in sorted(seen.items(), key=lambda x: x[1])]
 
 
 @router.get("/insurance/cases/{lead_id}", dependencies=[Depends(require_roles(*ROLES))])
@@ -128,12 +196,14 @@ def case_detail(lead_id: int, user: AppUser = Depends(get_current_user), db: Ses
     pba = _pba(db, lead)
     inv = hsvc.get_case(db, InvoiceDetail, lead_id)
     r.update({
+        "details": _details(db, lead, case, inv),
         "customer_id": lead.customer_id, "enquiry_no": lead.enquiry_no,
         "color": lead.color, "pba_employee_id": pba.login_id if pba else None,
         "documents": svc.checklist(db, lead, case),
         "nominee": {"name": case.nominee_name, "age": case.nominee_age, "relation": case.nominee_relation,
                     "relation_other": case.nominee_relation_other, "missing": hsvc.check_nominee(case)},
         "policy": {"company": hsvc.POLICY_TYPES.get(case.policy_type, (None, None))[1],
+                   "discount": case.policy_discount, "addons_text": case.policy_addons,
                    "policy_no": case.policy_no, "start": case.policy_start, "expiry": case.policy_expiry,
                    "premium": case.premium, "created_at": case.completed_at,
                    "executive": case.completed_by.full_name if case.completed_by else None,
@@ -162,6 +232,53 @@ def case_detail(lead_id: int, user: AppUser = Depends(get_current_user), db: Ses
                     "customer_types": [{"value": k, "label": v} for k, v in hsvc.CUSTOMER_TYPES.items()],
                     "nominee_relations": hsvc.NOMINEE_RELATIONS}})
     return r
+
+
+class PolicyDetails(BaseModel):
+    policy_no: Optional[str] = None
+    discount: Optional[Decimal] = None
+    premium: Optional[Decimal] = None
+    addons_text: Optional[str] = None
+    policy_start: Optional[date] = None
+    policy_expiry: Optional[date] = None
+
+
+@router.put("/insurance/cases/{lead_id}/policy-details", dependencies=[Depends(require_roles(*WRITE))])
+def save_policy_details(lead_id: int, body: PolicyDetails, user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The blue boxes of the Insurance table: saved as a draft (no PDF needed). 'Complete' still uses POST /leads/{id}/insurance/policy."""
+    lead = get_visible_lead(db, user, lead_id)
+    case = hsvc.get_case(db, InsuranceCase, lead_id)
+    if not case:
+        raise HTTPException(404, "No insurance file for this customer yet")
+    d = body.model_dump(exclude_unset=True)
+    if d.get("discount") is not None and d["discount"] < 0:
+        raise HTTPException(400, "Discount cannot be negative")
+    if d.get("premium") is not None and d["premium"] < 0:
+        raise HTTPException(400, "Premium cannot be negative")
+    start = d.get("policy_start", case.policy_start); end = d.get("policy_expiry", case.policy_expiry)
+    if start and end and end <= start:
+        raise HTTPException(400, "The policy end date must be after the start date")
+    if "policy_no" in d:
+        pn = (d["policy_no"] or "").strip() or None
+        if pn:
+            dup = db.query(InsuranceCase).filter(InsuranceCase.policy_no.ilike(pn), InsuranceCase.id != case.id).first()
+            if not dup:
+                dup = db.query(InsurancePolicyHistory).filter(InsurancePolicyHistory.policy_no.ilike(pn)).first()
+            if dup:
+                raise HTTPException(400, "This policy number has already been used on another booking or cancelled policy")
+        d["policy_no"] = pn
+    fmap = {"policy_no": "policy_no", "discount": "policy_discount", "premium": "premium", "addons_text": "policy_addons",
+            "policy_start": "policy_start", "policy_expiry": "policy_expiry"}
+    before = {fmap[k]: getattr(case, fmap[k]) for k in d}
+    for k, v in d.items():
+        setattr(case, fmap[k], (v.strip() or None) if isinstance(v, str) else v)
+    case.updated_by_user_id = user.user_id
+    if case.status == "PENDING":
+        case.status = "IN_PROGRESS"
+    record_changes(db, entity_type="insurance", entity_id=case.id, before=before, after=case,
+                   fields=tuple(before), changed_by_user_id=user.user_id)
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("/insurance/cases/{lead_id}/documents", dependencies=[Depends(require_roles(*WRITE))])

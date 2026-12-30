@@ -11,6 +11,7 @@
   GET  /handoffs/delivery-reminders            approved deliveries due within 5 days
   GET  /handoffs/queue                         the logged-in role's worklist
 """
+import re
 from datetime import date
 from decimal import Decimal
 from typing import Optional
@@ -133,6 +134,7 @@ class InsuranceDetails(BaseModel):
     nominee_relation: Optional[str] = None
     nominee_relation_other: Optional[str] = None
     hypothecation: Optional[str] = None
+    pan_no: Optional[str] = None            # customer's PAN (the PBA fills it)
     addons: Optional[str] = None            # comma-separated add-on keys
 
 
@@ -155,6 +157,11 @@ def save_insurance(lead_id: int, body: InsuranceDetails, user: AppUser = Depends
         raise HTTPException(400, "Unknown nominee relation")
     if d.get("nominee_age") is not None and not (1 <= d["nominee_age"] <= 120):
         raise HTTPException(400, "Nominee age must be between 1 and 120")
+    if "pan_no" in d:
+        pan = (d["pan_no"] or "").strip().upper()
+        if pan and not re.fullmatch(r"[A-Z]{5}[0-9]{4}[A-Z]", pan):
+            raise HTTPException(400, "PAN must look like ABCDE1234F")
+        d["pan_no"] = pan or None
     if "addons" in d:
         keys = [a.strip() for a in (d["addons"] or "").split(",") if a.strip()]
         if any(a not in svc.ADDONS for a in keys):
@@ -315,20 +322,19 @@ def delivery_reminders(user: AppUser = Depends(get_current_user), db: Session = 
 
 @router.get("/handoffs/pipeline", dependencies=[Depends(require_roles(*SALES_ROLES, *MANAGER_ROLES))])
 def pipeline(user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Booked customers still waiting for delivery, with where each one is now (Insurance -> RTO -> Invoice -> ready).
-    Feeds the PBA's Invoices and RTO pages so they can pick a customer without opening every file."""
+    """Booked customers still waiting for delivery, with where each one is now
+    (Invoice -> Insurance -> RTO -> ready). Feeds the PBA's Invoices and RTO pages."""
     from app.modules.leads.models import EnquiryStage
     q = (scope_leads(db.query(Lead), user)
-         .join(InsuranceCase, InsuranceCase.lead_id == Lead.lead_id)
-         .filter(Lead.enquiry_stage.notin_([EnquiryStage.DELIVERED, EnquiryStage.CLOSED]))
-         .add_columns(InsuranceCase))
+         .filter(Lead.enquiry_stage.in_([EnquiryStage.BOOKED, EnquiryStage.INVOICED, EnquiryStage.INSURANCE_DONE, EnquiryStage.RTO_DONE])))
     out = []
-    for lead, ins in q.all():
+    for lead in q.all():
+        ins = svc.get_case(db, InsuranceCase, lead.lead_id)
         rto, inv = svc.get_case(db, RtoCase, lead.lead_id), svc.get_case(db, InvoiceDetail, lead.lead_id)
         appr = svc.get_case(db, OwnerApproval, lead.lead_id)
         booking = pay_svc.get_booking(db, lead.lead_id)
-        ins_done, rto_done, inv_done = ins.status == "COMPLETED", bool(rto and rto.status == "REGISTERED"), bool(inv)
-        stage = "INSURANCE" if not ins_done else "RTO" if not rto_done else "INVOICE" if not inv_done else "READY"
+        ins_done, rto_done, inv_done = bool(ins and ins.status == "COMPLETED"), bool(rto and rto.status == "REGISTERED"), bool(inv)
+        stage = "INVOICE" if not inv_done else "INSURANCE" if not ins_done else "RTO" if not rto_done else "READY"
         dd = (inv.delivery_date if inv and inv.delivery_date else None) or (rto.delivery_date if rto else None) \
             or (appr.delivery_date if appr else None)
         out.append({
@@ -345,6 +351,35 @@ def pipeline(user: AppUser = Depends(get_current_user), db: Session = Depends(ge
             "delivery_date": dd.isoformat() if dd else None,
             "booked_at": booking.created_at if booking else None})
     out.sort(key=lambda r: (r["delivery_date"] is None, r["delivery_date"] or "", r["customer_name"]))
+    return out
+
+
+@router.get("/handoffs/receipts", dependencies=[Depends(require_roles(*SALES_ROLES, *MANAGER_ROLES))])
+def receipts_list(kind: str, user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Feeds the PBA's Receipts tab. kind = payments (every payment receipt) | challans (delivery challans / receipts)."""
+    from app.modules.handoffs.models import DeliveryRecord
+    from app.modules.payments.models import Payment
+    if kind not in ("payments", "challans"):
+        raise HTTPException(400, "Unknown receipt type")
+    ids = scope_leads(db.query(Lead.lead_id), user, whole_branch=True).subquery()
+    out = []
+    if kind == "payments":
+        for p in (db.query(Payment).filter(Payment.lead_id.in_(select(ids.c.lead_id)))
+                  .order_by(Payment.payment_date.desc(), Payment.payment_id.desc()).limit(1000).all()):
+            lead = db.get(Lead, p.lead_id)
+            out.append({"payment_id": p.payment_id, "lead_id": p.lead_id, "receipt_no": p.receipt_no,
+                        "customer_name": lead.customer.full_name, "mobile": lead.customer.phone,
+                        "model": lead.model.name if getattr(lead, "model", None) else None,
+                        "payment_date": p.payment_date.isoformat(), "amount": float(p.amount), "mode": p.mode,
+                        "reference": p.reference, "agreed": bool(p.agreed_at)})
+    else:
+        for r in (db.query(DeliveryRecord).filter(DeliveryRecord.lead_id.in_(select(ids.c.lead_id)), DeliveryRecord.generated_at.isnot(None))
+                  .order_by(DeliveryRecord.generated_at.desc()).limit(1000).all()):
+            lead = db.get(Lead, r.lead_id)
+            out.append({"lead_id": r.lead_id, "receipt_no": r.receipt_no, "customer_name": lead.customer.full_name,
+                        "mobile": lead.customer.phone, "model": lead.model.name if getattr(lead, "model", None) else None,
+                        "delivery_date": r.delivery_date.isoformat() if r.delivery_date else None,
+                        "generated_at": r.generated_at.isoformat(), "agreed": bool(r.agreed_at)})
     return out
 
 

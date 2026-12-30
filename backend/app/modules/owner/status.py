@@ -1,12 +1,12 @@
 """Owner: complete customer status tracking (live, all branches).
 
-Journey: BOOKED -> PAYMENT -> INSURANCE -> RTO -> INVOICED -> DELIVERED.
+Journey: BOOKED -> PAYMENT + INVOICE DETAILS -> INSURANCE -> RTO -> DELIVERED.
 Groups the Owner can identify (a customer sits in the group for the step he is waiting at):
   payment    open booking with less paid than the on-road price (can overlap with the others)
-  insurance  stage BOOKED          (insurance not done yet)
+  invoicing  stage BOOKED          (invoice details not entered yet)
+  insurance  stage INVOICED        (insurance not done yet)
   rto        stage INSURANCE_DONE  (RTO not done yet)
-  invoicing  stage RTO_DONE        (invoice not made yet)
-  delivery   stage INVOICED        (bike not delivered yet)
+  delivery   stage RTO_DONE        (bike not delivered yet)
   cancelled  booking cancelled (closed after booking, never delivered)
 """
 from decimal import Decimal
@@ -22,16 +22,16 @@ from app.modules.quotations.models import Quotation
 from app.modules.users.models import AppUser
 
 GROUPS = [("payment", "Pending payment", "Booked, but the full amount is not paid"),
-          ("insurance", "Pending insurance", "Insurance not done yet"),
+          ("invoicing", "Pending invoicing", "Booked, invoice details not entered yet"),
+          ("insurance", "Pending insurance", "Invoiced, insurance not done yet"),
           ("rto", "Pending RTO", "Insurance done, RTO not done yet"),
-          ("invoicing", "Pending invoicing", "RTO done, invoice not made yet"),
-          ("delivery", "Pending delivery", "Invoiced, bike not delivered yet"),
+          ("delivery", "Pending delivery", "RTO done, bike not delivered yet"),
           ("cancelled", "Cancelled bookings", "Booking cancelled before delivery")]
-STAGE_OF = {"insurance": S.BOOKED, "rto": S.INSURANCE_DONE, "invoicing": S.RTO_DONE, "delivery": S.INVOICED}
+STAGE_OF = {"invoicing": S.BOOKED, "insurance": S.INVOICED, "rto": S.INSURANCE_DONE, "delivery": S.RTO_DONE}
 # the stage a customer entered when he started waiting in each group
-ENTERED = {"insurance": S.BOOKED.value, "rto": S.INSURANCE_DONE.value, "invoicing": S.RTO_DONE.value,
-           "delivery": S.INVOICED.value, "cancelled": S.CLOSED.value}
-IDX = {S.BOOKED: 0, S.INSURANCE_DONE: 1, S.RTO_DONE: 2, S.INVOICED: 3, S.DELIVERED: 4}
+ENTERED = {"invoicing": S.BOOKED.value, "insurance": S.INVOICED.value, "rto": S.INSURANCE_DONE.value,
+           "delivery": S.RTO_DONE.value, "cancelled": S.CLOSED.value}
+IDX = {S.BOOKED: 0, S.INVOICED: 1, S.INSURANCE_DONE: 2, S.RTO_DONE: 3, S.DELIVERED: 4}
 
 
 def _paid_sq(db):
@@ -127,9 +127,9 @@ def _list(db, key, branch_id, limit, now):
         pay_done = c is not None and p >= c
         tracker = [{"key": "booked", "label": "Booked", "state": "done"},
                    {"key": "payment", "label": "Payment", "state": "done" if pay_done else "current"},
-                   {"key": "insurance", "label": "Insurance", "state": "done" if i >= 1 else "current" if i == 0 else "todo"},
-                   {"key": "rto", "label": "RTO", "state": "done" if i >= 2 else "current" if i == 1 else "todo"},
-                   {"key": "invoiced", "label": "Invoiced", "state": "done" if i >= 3 else "current" if i == 2 else "todo"},
+                   {"key": "invoiced", "label": "Invoiced", "state": "done" if i >= 1 else "current" if i == 0 else "todo"},
+                   {"key": "insurance", "label": "Insurance", "state": "done" if i >= 2 else "current" if i == 1 else "todo"},
+                   {"key": "rto", "label": "RTO", "state": "done" if i >= 3 else "current" if i == 2 else "todo"},
                    {"key": "delivered", "label": "Delivered", "state": "done" if i >= 4 else "current" if i == 3 else "todo"}]
         sv = since.get(l.lead_id)
         rows.append({"lead_id": l.lead_id, "enquiry_no": l.enquiry_no, "customer": l.customer.full_name, "mobile": l.customer.phone,

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Layout from '../../components/Layout'
 import { Empty, Loading, fmtDateTime } from '../../components/ui'
 import api from '../../lib/api'
 import BranchFilter, { useBranchFilter } from '../../components/BranchFilter'
 import BranchViewToggle, { useBranchView } from '../branch/BranchViewToggle'
+import FollowupCards from './FollowupCards'
 
 const EMPTY_WALKIN = {
   full_name: '', phone: '', alt_phone: '', city: '', pincode: '',
@@ -136,6 +137,9 @@ const CSS = `
 .lp-p .c{font-size:11.5px;color:#64748b;line-height:1.3;margin-top:2px}
 .lp-p.on{border-color:#2563eb;box-shadow:0 0 0 1px #2563eb;background:#f5f8ff}
 .lp-tbl{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.lp-ov{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:150;display:flex;align-items:flex-start;justify-content:center;padding:24px 16px;overflow:auto}
+.lp-dlg{width:min(1280px,100%);box-shadow:0 30px 80px rgba(15,23,42,.35);border-radius:16px}
+.lp-dlg .lp-tbl{border:0}
 .lp-th{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px}
 .lp-sr{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:#fff;min-width:200px;flex:1 1 240px;max-width:340px}
 .lp-sr input{border:0;outline:0;background:transparent;font-size:14px;padding:8px 0;flex:1;min-width:0;font-family:inherit}
@@ -303,6 +307,7 @@ export default function LeadsPage() {
   const [dateTo, setDateTo] = useState('')
   const [opp, setOpp] = useState('')
   const [disp, setDisp] = useState('')
+  const [listOpen, setListOpen] = useState(false)   // the leads table opens in a pop-up when a card is clicked
   const [pop, setPop] = useState(null)             // 'date' | 'filters' | null
   const [draft, setDraft] = useState({ from: '', to: '', opp: '', disp: '' })
   const rangeParams = { date_from: dateFrom || undefined, date_to: dateTo || undefined }
@@ -311,6 +316,7 @@ export default function LeadsPage() {
   const show = (k) => !hidden.includes(k)
   const branch = useBranchFilter()   // CRE only: All my branches / one branch
   const bview = useBranchView()      // PBA under a branch login: my customers / whole branch
+  const fuParams = useMemo(() => ({ ...(branch.branchId ? { branch_id: Number(branch.branchId) } : {}), date_from: dateFrom || undefined, date_to: dateTo || undefined }), [branch.branchId, dateFrom, dateTo])
   const [pbas, setPbas] = useState([])   // CRE walk-in form: PBAs of the chosen branch
 
   // Returning customer: as soon as a full mobile number is typed, ask the
@@ -350,7 +356,7 @@ export default function LeadsPage() {
   }, [branch.show, form.branch_id])
 
   function loadList() {
-    if (!branch.ready) return
+    if (!branch.ready || !listOpen) return
     setList(null)
     api.get('/leads', { params: { mode, bucket, search: search || undefined, page, page_size: pageSize, ...branch.params, ...bview.params, ...rangeParams, opportunity: opp || undefined, disposition: disp || undefined } })
       .then((r) => setList(r.data))
@@ -358,10 +364,11 @@ export default function LeadsPage() {
   }
 
   // Re-fetch whenever a filter changes — this is what makes the tiles/pipeline clickable.
-  useEffect(() => { loadList() }, [mode, bucket, page, pageSize, branch.ready, branch.branchId, bview.whole, dateFrom, dateTo, opp, disp])
+  useEffect(() => { loadList() }, [mode, bucket, page, pageSize, branch.ready, branch.branchId, bview.whole, dateFrom, dateTo, opp, disp, listOpen])
 
-  function pickSource(key) { setMode(key); setPage(1) }
-  function pickBucket(key) { setBucket(key); setPage(1) }
+  function pickSource(key) { setMode(key); setPage(1); setListOpen(true) }
+  function pickBucket(key) { setBucket(key); setPage(1); setListOpen(true) }
+  function closeList() { setListOpen(false); setMode('total'); setBucket('all'); setSearch(''); setPage(1) }
   function clearFilters() { setMode('total'); setBucket('all'); setSearch(''); setOpp(''); setDisp(''); setDateFrom(''); setDateTo(''); setPage(1) }
   function submitSearch(e) { e.preventDefault(); setPage(1); loadList() }
 
@@ -468,6 +475,7 @@ export default function LeadsPage() {
       <style>{CSS}</style>
       <div className="lp">
       <div className="lp-top">
+        <button type="button" className="lp-btn" style={{ padding: '9px 14px' }} onClick={() => nav('/future-customers')}>⏰ Future customers</button>
         {branch.show && <BranchFilter branch={branch} onChange={() => setPage(1)} />}
         {branch.show && <BranchViewToggle view={bview} onChange={() => setPage(1)} />}
         <div style={{ position: 'relative' }}>
@@ -497,7 +505,7 @@ export default function LeadsPage() {
                   <option value="">All</option>{lookups?.dispositions?.map((o) => <option key={o.id} value={o.name}>{o.name}</option>)}</select></label>
               <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                 <button type="button" className="lp-btn" style={{ flex: 1, justifyContent: 'center' }} onClick={() => { setOpp(''); setDisp(''); setPage(1); setPop(null) }}>Reset</button>
-                <button type="button" className="btn btn-primary btn-sm" style={{ flex: 1 }} onClick={() => { setOpp(draft.opp); setDisp(draft.disp); setPage(1); setPop(null) }}>Apply</button>
+                <button type="button" className="btn btn-primary btn-sm" style={{ flex: 1 }} onClick={() => { setOpp(draft.opp); setDisp(draft.disp); setPage(1); setPop(null); setListOpen(true) }}>Apply</button>
               </div>
             </div>)}
         </div>
@@ -541,6 +549,9 @@ export default function LeadsPage() {
           })}
         </div>
       </div>
+
+      {/* ---------- follow-ups (Today's / Pending / Completed / Overdue) ---------- */}
+      {branch.ready && <FollowupCards params={fuParams} />}
 
       {/* ---------- add walk-in ---------- */}
       {showForm && (
@@ -633,6 +644,9 @@ export default function LeadsPage() {
       )}
 
       {/* ---------- all leads table (rows from DB) ---------- */}
+      {listOpen && (
+      <div className="lp-ov" onClick={closeList}>
+      <div className="lp-dlg" onClick={(e) => e.stopPropagation()}>
       <div className="lp-tbl">
         <div className="lp-th">
           <div className="lp-h">All Leads {list && <span style={{ fontWeight: 500, color: '#64748b', letterSpacing: 0 }}>({list.total.toLocaleString('en-IN')})</span>}</div>
@@ -642,6 +656,7 @@ export default function LeadsPage() {
               <input placeholder="Search by name, contact no. or enquiry no." value={search} onChange={(e) => setSearch(e.target.value)} />
             </form>
             <button type="button" className="lp-btn" onClick={exportCsv}>⬇ Export</button>
+            <button type="button" className="lp-btn" onClick={closeList} aria-label="Close" style={{ fontSize: 16 }}>✕</button>
             <div style={{ position: 'relative' }}>
               <button type="button" className="lp-btn" onClick={() => setColsOpen((o) => !o)}>⚙ Column Settings</button>
               {colsOpen && (
@@ -721,6 +736,9 @@ export default function LeadsPage() {
           </div>
         )}
       </div>
+      </div>
+      </div>
+      )}
       </div>
     </Layout>
   )

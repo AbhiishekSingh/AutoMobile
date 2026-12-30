@@ -55,13 +55,13 @@ def stock_summary(branch_id: int | None = None, user: AppUser = Depends(get_curr
                                                     EnquiryStage.INVOICED, EnquiryStage.DELIVERED]))
                     .group_by(Lead.enquiry_stage).all()) if not branch_id else {}
         g = lambda *s: sum(v for k, v in flow.items() if (k.value if hasattr(k, "value") else k) in s)
-        out["vehicle_flow"] = {"booked": g("BOOKED", "INSURANCE_DONE", "RTO_DONE"), "invoiced": g("INVOICED"),
+        out["vehicle_flow"] = {"booked": g("BOOKED"), "invoiced": g("INVOICED", "INSURANCE_DONE", "RTO_DONE"),
                                "delivered": g("DELIVERED")}
         out["can_manage"] = user.role.value in MANAGE
         out["can_record"] = user.role.value in MANAGE
         return out
     mine = _my_branches(user)
-    if user.role.value not in ("PBA", "CRE"):
+    if user.role.value not in ("PBA", "CRE", "BRANCH"):
         raise HTTPException(403, "Insufficient permissions")
     if branch_id:
         if branch_id not in mine:

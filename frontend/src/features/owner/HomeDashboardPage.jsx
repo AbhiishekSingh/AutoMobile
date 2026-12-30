@@ -10,6 +10,7 @@ import Pager from '../../components/Pager'
 import { Empty, Loading, fmtDateTime } from '../../components/ui'
 import api from '../../lib/api'
 import DrillModal from './DrillModal'
+import FollowupRatio from './FollowupRatio'
 import { LeadModal, LR_CSS } from '../leadreports/LeadReportsPage'
 
 const PERIODS = [['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly'], ['quarter', 'Quarterly'], ['year', 'Yearly']]
@@ -459,6 +460,7 @@ export default function HomeDashboardPage() {
       {tracker}
       {drillPanel}
       {charts}
+      {full && <FollowupRatio params={params} />}
       {testRides}
       {approvals}
       <div className="hd-grid">{cards}</div>

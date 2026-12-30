@@ -250,16 +250,15 @@ def request_atw(db, lead: Lead, user) -> AtwApproval:
 # ---------- stage follows the milestones ----------
 def sync_stage(db, lead: Lead, actor_id=None) -> None:
     """Move the lead forward as far as its milestones allow, one allowed step at a time:
-    Booked -> Insurance Done (policy uploaded) -> RTO Done (registered) -> Invoiced (invoice saved).
-    The client has not fixed the order of invoice / insurance / RTO, so each milestone is
-    recorded whenever it happens and the stage simply catches up in the stage engine's order.
+    Booked -> Invoiced (invoice saved) -> Insurance Done (policy uploaded) -> RTO Done (registered).
+    Each milestone is recorded whenever it happens and the stage catches up in this order.
     To change the order, edit ALLOWED_NEXT in leads/stages.py and the list below."""
     ins, rto = get_case(db, InsuranceCase, lead.lead_id), get_case(db, RtoCase, lead.lead_id)
     inv = get_case(db, InvoiceDetail, lead.lead_id)
     done = {EnquiryStage.INSURANCE_DONE: bool(ins and ins.status == "COMPLETED"),
             EnquiryStage.RTO_DONE: bool(rto and rto.status == "REGISTERED"),
             EnquiryStage.INVOICED: bool(inv)}
-    order = [EnquiryStage.BOOKED, EnquiryStage.INSURANCE_DONE, EnquiryStage.RTO_DONE, EnquiryStage.INVOICED]
+    order = [EnquiryStage.BOOKED, EnquiryStage.INVOICED, EnquiryStage.INSURANCE_DONE, EnquiryStage.RTO_DONE]
     cur = lead.enquiry_stage
     if cur not in order:          # Open, Delivered or Closed: not moved by a milestone
         return
@@ -335,6 +334,8 @@ def save_invoice(db, lead: Lead, d: dict, saved, user) -> InvoiceDetail:
     db.flush()
     _push_invoice_details(db, lead, row)
     sync_stage(db, lead, user.user_id)
+    from app.modules.owner_flow import service as of
+    of.maybe_start_insurance(db, lead, user.user_id)     # the invoice details were the last thing Insurance was waiting for
     return row
 
 
@@ -399,7 +400,7 @@ def panel(db, lead: Lead) -> dict:
             "company": POLICY_TYPES.get(ins.policy_type, (None, None))[1],
             "nominee_name": ins.nominee_name, "nominee_age": ins.nominee_age,
             "nominee_relation": ins.nominee_relation, "nominee_relation_other": ins.nominee_relation_other,
-            "hypothecation": ins.hypothecation, "policy_no": ins.policy_no,
+            "hypothecation": ins.hypothecation, "pan_no": ins.pan_no, "policy_no": ins.policy_no,
             "customer_type": ins.customer_type, "addons": [k for k in (ins.addons or "").split(",") if k in ADDONS],
             "addon_labels": [ADDONS[k] for k in (ins.addons or "").split(",") if k in ADDONS],
             "policy_start": _d(ins.policy_start), "policy_expiry": _d(ins.policy_expiry),

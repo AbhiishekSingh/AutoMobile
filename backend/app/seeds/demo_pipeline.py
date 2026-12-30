@@ -33,7 +33,7 @@ POLICY = ["ACKO", "BAGIC", "NATIONAL", "POLICYBAZAR"]
 BANKS = ["HDFC Bank", "ICICI Bank", "Bajaj Finserv", "Axis Bank"]
 FEEDBACK = ["Very happy with the bike and the handover", "Delivery was smooth, thank you", "Bike is great, wanted the delivery a bit sooner", "Good service from the PBA"]
 # days needed after the enquiry for each tier to be fully in the past
-NEED = {"DELIVERED": 14, "INVOICED": 11, "RTO_DONE": 9, "INSURANCE_DONE": 7, "BOOKED": 3}
+NEED = {"DELIVERED": 14, "RTO_DONE": 10, "INSURANCE_DONE": 7, "INVOICED": 4, "BOOKED": 3}
 
 
 def price_for(name):
@@ -86,7 +86,7 @@ def main():
                 calls += 1
 
         # ---- 2. pipeline: highest tier first for the oldest leads
-        plan = [("DELIVERED", 9), ("INVOICED", 5), ("RTO_DONE", 5), ("INSURANCE_DONE", 6), ("BOOKED", 11)]
+        plan = [("DELIVERED", 9), ("RTO_DONE", 5), ("INSURANCE_DONE", 6), ("INVOICED", 5), ("BOOKED", 11)]
         pool = list(leads)
         made, seq, quo_only = [], 0, 0
         for tier, want in plan:
@@ -100,11 +100,11 @@ def main():
                 e = l.enquiry_at
                 t_quote = e + timedelta(days=random.randint(0, 1), hours=random.randint(2, 8))
                 t_book = t_quote + timedelta(days=random.randint(1, 2), hours=random.randint(0, 5))
-                t_ins = t_book + timedelta(days=random.randint(1, 2), hours=3)
+                t_inv = t_book + timedelta(hours=random.randint(1, 20))          # NEW FLOW: invoice details are entered with the payment receipt
+                t_ins = t_inv + timedelta(days=random.randint(1, 2), hours=3)    # insurance starts only after the invoice details
                 t_fin = t_ins + timedelta(hours=random.randint(5, 30))
                 t_rto = t_fin + timedelta(days=random.randint(1, 3))
-                t_inv = t_rto + timedelta(days=random.randint(1, 2))
-                t_dlv = t_inv + timedelta(days=random.randint(0, 1), hours=4)
+                t_dlv = t_rto + timedelta(days=random.randint(0, 1), hours=4)
                 price = price_for(names.get(l.model_id))
                 q = Quotation(quotation_no=f"QDEMO-{seq:04d}", lead_id=l.lead_id, customer_id=l.customer_id, branch_id=l.branch_id, created_by_user_id=pba.user_id if pba else None,
                               customer_name=l.customer.full_name, contact_no=l.customer.phone, model_id=l.model_id, color=l.color, on_road_price=price,
@@ -114,7 +114,7 @@ def main():
                 b = Booking(booking_no=f"BKDEMO-{seq:04d}", lead_id=l.lead_id, customer_id=l.customer_id, branch_id=l.branch_id, quotation_id=q.quotation_id,
                             created_by_user_id=pba.user_id if pba else None, created_at=t_book, finance_bank_name=random.choice(BANKS) if fin else None)
                 db.add(b); db.flush()
-                full = tier in ("DELIVERED", "INVOICED")
+                full = tier in ("DELIVERED", "RTO_DONE")
                 parts = [Decimal(5000 if not full else int(price * Decimal("0.1")) // 1000 * 1000)]
                 if tier != "BOOKED" or random.random() < .4: parts.append(Decimal(int(price * Decimal("0.35")) // 1000 * 1000))
                 if full: parts.append(price - sum(parts))
@@ -122,24 +122,24 @@ def main():
                     mode = "FINANCE" if (fin and s == len(parts) and full) else random.choice(["UPI", "CASH", "BANK_TRANSFER", "CARD"])
                     db.add(Payment(booking_id=b.booking_id, lead_id=l.lead_id, receipt_seq=s, payment_date=(t_book + timedelta(days=s - 1)).date(), amount=amt, mode=mode,
                                    reference=f"DEMO{seq:03d}{s}", finance_bank_name=b.finance_bank_name if mode == "FINANCE" else None))
-                db.add(OwnerStageApproval(lead_id=l.lead_id, stage="INITIAL", status="APPROVED", quoted_price=price, discounted_price=price - Decimal(random.choice([0, 0, 2000, 5000])),
+                db.add(OwnerStageApproval(lead_id=l.lead_id, stage="INITIAL", status="APPROVED", customer_processing=True, atw_allowed=random.random() < 0.5, quoted_price=price, discounted_price=price - Decimal(random.choice([0, 0, 2000, 5000])),
                                           requested_at=t_book, decided_by_user_id=owner.user_id if owner else None, decided_at=t_book + timedelta(hours=random.randint(1, 6))))
                 hist = [("BOOKED", t_book)]
                 stage = S.BOOKED
                 if tier != "BOOKED":
+                    db.add(InvoiceDetail(lead_id=l.lead_id, invoice_no=f"INVDEMO-{seq:04d}", invoice_date=t_inv.date(), chassis_no=f"MD2DEMO{seq:08d}", engine_no=f"ENGDEMO{seq:07d}",
+                                         registration_type="REGULAR"))
+                    hist.append(("INVOICED", t_inv)); stage = S.INVOICED
+                if tier in ("INSURANCE_DONE", "RTO_DONE", "DELIVERED"):
                     db.add(InsuranceCase(lead_id=l.lead_id, status="COMPLETED", policy_type=random.choice(POLICY), policy_no=f"DEMOPOL{seq:05d}", premium=Decimal(random.randint(9, 16) * 1000),
                                          policy_start=t_ins.date(), policy_expiry=(t_ins + timedelta(days=365 * 5 - 1)).date(), completed_at=t_ins))
                     hist.append(("INSURANCE_DONE", t_ins)); stage = S.INSURANCE_DONE
                     db.add(OwnerStageApproval(lead_id=l.lead_id, stage="FINAL", status="APPROVED", quoted_price=price, discounted_price=price, requested_at=t_ins,
                                               decided_by_user_id=owner.user_id if owner else None, decided_at=t_fin))
-                if tier in ("RTO_DONE", "INVOICED", "DELIVERED"):
+                if tier in ("RTO_DONE", "DELIVERED"):
                     db.add(RtoCase(lead_id=l.lead_id, status="REGISTERED", registration_type="REGULAR", registration_no=f"MH05DM{1000 + seq}", registration_date=t_rto.date(),
                                    delivery_date=t_dlv.date(), created_at=t_ins))
                     hist.append(("RTO_DONE", t_rto)); stage = S.RTO_DONE
-                if tier in ("INVOICED", "DELIVERED"):
-                    db.add(InvoiceDetail(lead_id=l.lead_id, invoice_no=f"INVDEMO-{seq:04d}", invoice_date=t_inv.date(), chassis_no=f"MD2DEMO{seq:08d}", engine_no=f"ENGDEMO{seq:07d}",
-                                         registration_type="REGULAR"))
-                    hist.append(("INVOICED", t_inv)); stage = S.INVOICED
                 if tier == "DELIVERED":
                     hist.append(("DELIVERED", t_dlv)); stage = S.DELIVERED
                     if random.random() < 0.6 and cre:

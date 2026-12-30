@@ -125,8 +125,8 @@ def speed(db: Session, start, end, branch_id=None):
     final_ok = {r.lead_id: r.decided_at for r in db.query(OSA.lead_id, OSA.decided_at)
                 .filter(OSA.stage == "FINAL", OSA.status == "APPROVED", OSA.lead_id.in_(list(rto_done) or [0])).all()}
     p4 = [(final_ok.get(l), t) for l, t in rto_done.items()]
-    inv_prev = at("RTO_DONE", list(invoiced))
-    p5 = [(inv_prev.get(l), t) for l, t in invoiced.items()]
+    bk_inv = dict(db.query(Booking.lead_id, Booking.created_at).filter(Booking.lead_id.in_(list(invoiced) or [0])).all())
+    p5 = [(bk_inv.get(l), t) for l, t in invoiced.items()]
     del_prev = at("INVOICED", list(delivered))
     p6 = [(del_prev.get(l), t) for l, t in delivered.items()]
     bk = dict(db.query(Booking.lead_id, Booking.created_at).filter(Booking.lead_id.in_(list(delivered) or [0])).all())
@@ -138,8 +138,8 @@ def speed(db: Session, start, end, branch_id=None):
         _stat("Initial approval → Insurance done", p2, "Payment, documents and the insurance team's work"),
         _stat("Insurance done → Final Owner decision", p3, "Waiting for the final approval"),
         _stat("Final approval → RTO done", p4, "Registration time"),
-        _stat("RTO done → Invoiced", p5, "Invoice entry"),
-        _stat("Invoiced → Delivered", p6, "Handover to the customer"),
+        _stat("Booked → Invoiced", p5, "Invoice details entered after booking"),
+        _stat("Invoiced → Delivered", p6, "Insurance, RTO and handover to the customer"),
         _stat("Booking → Delivered (whole deal)", p7, "End to end"),
     ]
     return stats

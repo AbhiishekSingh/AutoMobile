@@ -80,7 +80,7 @@ def apply_schema_updates(engine) -> None:
 
     # imported here so every model is registered before create_all runs
     from app.modules.documents.models import CustomerDocument
-    from app.modules.leads.models import CustomerDetailHistory, LeadModelInterest, StageHistory
+    from app.modules.leads.models import CustomerDetailHistory, FutureReminderAck, LeadModelInterest, StageHistory
     from app.modules.handoffs.models import (AtwApproval, DeliveryRecord, InsuranceCase, InsurancePolicyHistory,
                                              InvoiceDetail, OwnerApproval, RtoCase)
     from app.modules.payments.models import Booking, Payment
@@ -115,6 +115,8 @@ def apply_schema_updates(engine) -> None:
         # the old combined policy types are split into customer type + insurance company
         conn.execute(text("UPDATE insurance_case SET customer_type='MBO', policy_type='ACKO' WHERE policy_type='MBO_ACKO'"))
         conn.execute(text("UPDATE insurance_case SET customer_type='CUSTOMER', policy_type='BAGIC' WHERE policy_type='CUSTOMER_BAGIC'"))
+        for _c, _t in (("pan_no", "VARCHAR"), ("policy_discount", "NUMERIC(12,2)"), ("policy_addons", "VARCHAR")):
+            conn.execute(text(f"ALTER TABLE insurance_case ADD COLUMN IF NOT EXISTS {_c} {_t}"))
         conn.execute(text("ALTER TABLE invoice_detail ADD COLUMN IF NOT EXISTS nominee_age INTEGER"))
         conn.execute(text("ALTER TABLE invoice_detail ADD COLUMN IF NOT EXISTS nominee_relation_other VARCHAR"))
         conn.execute(text("ALTER TABLE lead_followup ADD COLUMN IF NOT EXISTS customer_feedback TEXT"))
@@ -128,11 +130,13 @@ def apply_schema_updates(engine) -> None:
         conn.execute(text("ALTER TABLE app_user ADD COLUMN IF NOT EXISTS pin_locked_until TIMESTAMP"))
         conn.execute(text("ALTER TABLE branch ADD COLUMN IF NOT EXISTS whatsapp_number VARCHAR"))
         for col, typ in (("showroom_visit", "VARCHAR"), ("test_ride_interest", "VARCHAR"),
-                         ("callback_remind_at", "TIMESTAMP"), ("callback_notified", "BOOLEAN DEFAULT FALSE")):
+                         ("callback_remind_at", "TIMESTAMP"), ("callback_notified", "BOOLEAN DEFAULT FALSE"),
+                         ("future_buy_on", "DATE")):
             conn.execute(text(f"ALTER TABLE lead ADD COLUMN IF NOT EXISTS {col} {typ}"))
         # checkfirst=True (the default): does nothing if the table exists
         Base.metadata.create_all(bind=conn, tables=[Department.__table__, UserBranch.__table__, PaymentRecon.__table__, AccountsPermission.__table__, VendorBill.__table__, Refund.__table__, LedgerEntry.__table__, LedgerBooking.__table__, FinalReview.__table__, RtoDocProfile.__table__, SyncFailure.__table__, OwnerStageApproval.__table__,
                                                     CustomerDetailHistory.__table__,
+                                                    FutureReminderAck.__table__,
                                                     CustomerDocument.__table__,
                                                     StageHistory.__table__,
                                                     LeadModelInterest.__table__,

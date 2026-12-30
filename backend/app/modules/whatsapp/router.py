@@ -69,7 +69,7 @@ def send_delivery(lead_id: int, user: AppUser = Depends(get_current_user), db: S
 
 @router.post("/leads/{lead_id}/whatsapp/engagement")
 def send_engagement(lead_id: int, user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
-    return _go(db, user, lead_id, "ENGAGEMENT", ("PBA", "OWNER", "GM", "ADMIN"))
+    return _go(db, user, lead_id, "ENGAGEMENT", ("PBA", "CRE", "OWNER", "GM", "ADMIN"))
 
 
 @router.post("/leads/{lead_id}/whatsapp/review")
@@ -85,6 +85,19 @@ def send_rto_docs(lead_id: int, user: AppUser = Depends(get_current_user), db: S
 @router.post("/leads/{lead_id}/whatsapp/welcome")
 def send_welcome(lead_id: int, user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
     return _go(db, user, lead_id, "WELCOME", ("PBA", "CRE", "OWNER", "GM", "ADMIN"))
+
+
+@router.get("/leads/{lead_id}/review-links")
+def review_links(lead_id: int, user: AppUser = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The showroom's Google review / KTM app / Instagram links for this customer (shown to the CRE after delivery)."""
+    if user.role.value not in ALL:
+        raise HTTPException(403, "Insufficient permissions")
+    lead = get_visible_lead(db, user, lead_id)
+    from app.modules.users.models import Branch
+    from app.modules.whatsapp.links import get_link
+    br = db.get(Branch, lead.branch_id) if lead.branch_id else None
+    return {"showroom": br.name if br else None, "google": get_link(db, lead.branch_id, "GOOGLE_REVIEW_URL"),
+            "ktm_app": get_link(db, lead.branch_id, "KTM_APP_URL"), "instagram": get_link(db, lead.branch_id, "INSTAGRAM_URL")}
 
 
 @router.get("/leads/{lead_id}/whatsapp")

@@ -169,7 +169,8 @@ function Note({ box, area }) {
 }
 
 const EMPTY_FU = { remark: '', contacted: true, disposition_id: '', opportunity_status_id: '', next_followup_at: '',
-                   model_id: '', color: '', showroom_visit: '', test_ride_interest: '', call_outcome: '', customer_feedback: '' }
+                   model_id: '', color: '', showroom_visit: '', test_ride_interest: '', call_outcome: '', customer_feedback: '',
+                   future_buy_month: '', future_buy_year: '' }
 // Ringing / Switch Off / Call Later never reach an enquiry conversation, so they need no call details
 const NO_DETAILS = ['RINGING', 'SWITCH OFF', 'CALL LATER']
 const EMPTY_TR = { model_id: '', color: '', status: 'BOOKED', scheduled_at: '', slot: '', preferred_location: 'Showroom' }
@@ -296,14 +297,17 @@ export default function CustomerDetailPage() {
   }
   async function addFollowup(e) {
     e.preventDefault(); say('', '')
-    const fuErr = followupError(fu.next_followup_at)
+    const fuErr = isFuture ? '' : followupError(fu.next_followup_at)
     if (fuErr) { say('followup', fuErr); return }
+    if (isFuture && (fu.future_buy_month === '' || !fu.future_buy_year)) { say('followup', 'Pick the month and year the customer will buy.'); return }
     try {
       await api.post(`/leads/${id}/followups`, {
         remark: fu.remark || null, contacted: fu.contacted === true || fu.contacted === 'true',
         disposition_id: fu.disposition_id ? Number(fu.disposition_id) : null,
         opportunity_status_id: fu.opportunity_status_id ? Number(fu.opportunity_status_id) : null,
-        next_followup_at: fu.next_followup_at || null,
+        next_followup_at: isFuture ? null : (fu.next_followup_at || null),
+        future_buy_month: isFuture ? Number(fu.future_buy_month) : null,
+        future_buy_year: isFuture ? Number(fu.future_buy_year) : null,
         model_id: fu.model_id ? Number(fu.model_id) : null, color: fu.color || null,
         showroom_visit: fu.showroom_visit || null, test_ride_interest: fu.test_ride_interest || null,
         call_outcome: fu.call_outcome || null, customer_feedback: fu.customer_feedback || null,
@@ -374,6 +378,10 @@ export default function CustomerDetailPage() {
       ? [...(list || []), { id, name: `${name} (old)` }]
       : (list || [])
   const fuLimits = followupLimits()   // picker range for Next Follow-up Date
+  // "Future customer": no 15-day date; the PBA gives the month + year the customer will buy
+  const isFuture = (lookups?.dispositions || []).some((d) => String(d.id) === String(fu.disposition_id) && /^future customer$/i.test((d.name || '').trim()))
+  const nowD = new Date(); const curYear = nowD.getFullYear(); const curMonth = nowD.getMonth() + 1
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
   const oppOptions = withOld(lookups?.opportunity_statuses, lead.opportunity_status_id, lead.opportunity_status)
   const dispOptions = withOld(lookups?.dispositions, lead.disposition_id, lead.disposition)
   const latestTr = lead.test_rides[0]
@@ -389,7 +397,7 @@ export default function CustomerDetailPage() {
             back={{ label: 'Back to Leads', onClick: () => nav('/leads') }}>
 
       {lead.view_only && <div className="hint" style={{ marginBottom: 14, background: '#fff4d6', color: '#7a5a00' }}>View only. This customer belongs to {lead.salesperson_name || 'another PBA'}. You can look but not change anything.</div>}
-      {user?.role !== 'PBA' && !mgr && <JourneyBar leadId={lead.lead_id} cards />}   {/* hidden for the PBA for now (confusing); to be added back later */}
+      {user?.role !== 'PBA' && user?.role !== 'CRE' && !mgr && <JourneyBar leadId={lead.lead_id} cards />}   {/* hidden for the PBA and the CRE (the Stage / Bike / price tiles and the journey bar) */}
       {!lead.view_only && user?.role !== 'PBA' && <AssignmentCard lead={lead} onChanged={load} />}
       {['DELIVERED', 'CLOSED'].includes(lead.enquiry_stage) && <FinalReviewCard leadId={lead.lead_id} onChanged={load} />}
 
@@ -579,10 +587,32 @@ export default function CustomerDetailPage() {
                 <option value="">Select Status</option>
                 {lookups?.opportunity_statuses?.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
               </select></div>
-            <div className="field"><label>Next Follow-up Date</label>
+            {!isFuture && <div className="field"><label>Next Follow-up Date</label>
               <input className="input" type="datetime-local" value={fu.next_followup_at} onChange={setFuF('next_followup_at')}
-                min={fuLimits.min} max={fuLimits.max} /></div>
+                min={fuLimits.min} max={fuLimits.max} /></div>}
           </div>
+          {isFuture && (
+            <div style={{ marginBottom: 10, padding: '10px 14px', background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+                <div style={{ flex: '1 1 260px' }}>
+                  <div style={{ fontSize: 13, fontWeight: 700 }}>When will the customer buy? *</div>
+                  <div style={{ fontSize: 12, color: '#64748b' }}>Replaces the Next Follow-up Date. You and the CRE get a pop-up 15 days before this month.</div>
+                </div>
+                <div className="field" style={{ margin: 0, width: 150 }}><label>Month</label>
+                  <select className="input" value={fu.future_buy_month} onChange={setFuF('future_buy_month')}>
+                    <option value="">Select</option>
+                    <option value="0">Not sure</option>
+                    {MONTHS.map((m, i) => <option key={m} value={i + 1} disabled={String(fu.future_buy_year) === String(curYear) && i + 1 < curMonth}>{m}</option>)}
+                  </select></div>
+                <div className="field" style={{ margin: 0, width: 110 }}><label>Year</label>
+                  <select className="input" value={fu.future_buy_year} onChange={setFuF('future_buy_year')}>
+                    <option value="">Select</option>
+                    {[0, 1, 2, 3].map((k) => <option key={k} value={curYear + k}>{curYear + k}</option>)}
+                  </select></div>
+              </div>
+              <div style={{ fontSize: 12, color: '#64748b', marginTop: 6 }}>Customer only knows the year? Pick <b>Not sure</b> as the month: the reminder then comes 15 days before January of that year.</div>
+            </div>
+          )}
           {(user?.role === 'CRE') && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 14, marginTop: 6 }}>
               <div className="field"><label>Call outcome</label>

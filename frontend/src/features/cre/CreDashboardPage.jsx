@@ -79,20 +79,23 @@ function LineChart({ points, area, height = 130, color = '#2563eb' }) {
     </svg>)
 }
 
-function SalesTrend({ months }) {
-  const W = 320, H = 150, max = Math.max(1, ...months.map((m) => m.bookings)), maxP = Math.max(1, ...months.map((m) => m.conversion_pct))
+function TestRideTrend({ months }) {
+  // grouped bars: test rides scheduled (light) and completed (solid) per month, and the completion % as a line
+  const W = 320, H = 150, max = Math.max(1, ...months.map((m) => m.tr_scheduled || 0)), maxP = Math.max(1, ...months.map((m) => m.tr_completion_pct || 0))
   const bx = (i) => 40 + i * 70
   const py = (v) => 100 - (v / maxP) * 60
   return (
     <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%' }}>
-      {months.map((m, i) => { const h = (m.bookings / max) * 70; return <g key={m.label}>
-        <rect x={bx(i) - 14} y={110 - h} width="28" height={h} rx="3" fill="#3b82f6" />
-        <text x={bx(i)} y={106 - h} textAnchor="middle" fontSize="10" fontWeight="700">{m.bookings}</text>
+      {months.map((m, i) => { const hs = ((m.tr_scheduled || 0) / max) * 70, hc = ((m.tr_completed || 0) / max) * 70; return <g key={m.label}>
+        <rect x={bx(i) - 17} y={110 - hs} width="16" height={hs} rx="3" fill="#bfdbfe" />
+        <rect x={bx(i) + 1} y={110 - hc} width="16" height={hc} rx="3" fill="#3b82f6" />
+        <text x={bx(i) - 9} y={106 - hs} textAnchor="middle" fontSize="9" fill="#64748b">{m.tr_scheduled || 0}</text>
+        <text x={bx(i) + 9} y={106 - hc} textAnchor="middle" fontSize="9" fontWeight="700">{m.tr_completed || 0}</text>
         <text x={bx(i)} y={126} textAnchor="middle" fontSize="10" fill="#64748b">{m.label}</text>
-        <text x={bx(i)} y={py(m.conversion_pct) - 6} textAnchor="middle" fontSize="9" fill="#16a34a">{m.conversion_pct}%</text></g> })}
-      <path d={months.map((m, i) => `${i ? 'L' : 'M'}${bx(i)},${py(m.conversion_pct)}`).join(' ')} fill="none" stroke="#16a34a" strokeWidth="2" />
-      {months.map((m, i) => <circle key={m.label} cx={bx(i)} cy={py(m.conversion_pct)} r="3" fill="#16a34a" />)}
-      <text x="40" y="146" fontSize="10" fill="#3b82f6">■ Bookings</text><text x="110" y="146" fontSize="10" fill="#16a34a">● Conversion %</text>
+        <text x={bx(i)} y={py(m.tr_completion_pct || 0) - 6} textAnchor="middle" fontSize="9" fill="#16a34a">{m.tr_completion_pct || 0}%</text></g> })}
+      <path d={months.map((m, i) => `${i ? 'L' : 'M'}${bx(i)},${py(m.tr_completion_pct || 0)}`).join(' ')} fill="none" stroke="#16a34a" strokeWidth="2" />
+      {months.map((m, i) => <circle key={m.label} cx={bx(i)} cy={py(m.tr_completion_pct || 0)} r="3" fill="#16a34a" />)}
+      <text x="20" y="146" fontSize="10" fill="#93c5fd">■ Scheduled</text><text x="86" y="146" fontSize="10" fill="#3b82f6">■ Completed</text><text x="156" y="146" fontSize="10" fill="#16a34a">● Completion %</text>
     </svg>)
 }
 
@@ -152,7 +155,7 @@ export default function CreDashboardPage() {
       <div style={{ background: '#0f2a5c', color: '#fff', padding: '8px 16px', borderRadius: '10px 10px 0 0', fontWeight: 700 }}>CRE Performance Overview</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12, margin: '12px 0' }}>
         <Panel title="Lead Conversion Funnel"><Funnel steps={funnel} /></Panel>
-        <Panel title="Sales Performance Trend"><SalesTrend months={x.monthly} /></Panel>
+        <Panel title="Test Ride Performance Trend"><TestRideTrend months={x.monthly} /></Panel>
         <Panel title="Opportunity Status Distribution"><Donut items={top} centerTop={nf(oppTotal === 1 && !opp.length ? 0 : oppTotal)} centerSub="Total" /></Panel>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12, marginBottom: 14 }}>
